@@ -193,20 +193,12 @@ const pgAdapter = require('./utils/juneDb/pgAdapter')
 const mongoAdapter = require('./utils/juneDb/mongoAdapter')
 const replayDrain = require('./utils/juneDb/replayDrain')
 const {
-    getSQLiteAuthStats,
-    migrateFilesToSQLite,
     cleanupSessionQuarantines,
     getSessionIdFingerprint,
     setSessionIdFingerprint,
-    getSessionIdRevokedFingerprint,
     setSessionIdRevokedFingerprint,
-    getAuthSource,
-    setAuthSource,
-    isAuthConnectionVerified,
     setAuthConnectionVerified,
-    hasVerifiedSQLiteAuth,
     clearSQLiteAuth,
-    invalidateSQLiteAuth,
 } = require('./utils/juneDb/auth-state')
 const sessionServer = require('./utils/juneDb/sessionServer')
 
