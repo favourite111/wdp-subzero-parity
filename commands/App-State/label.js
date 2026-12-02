@@ -11,8 +11,8 @@
  *    existing label by id, it does not invent one.
  *  - THE ID IS NUMERIC, e.g. `2`. It is not the label's text.
  *
- * `.labels` lists the ids and names the account currently has, which is the only
- * practical way to find the number you want.
+ * Find the id on your phone: Settings -> Chats -> Labels. A linked device cannot
+ * enumerate them, so the id has to be supplied explicitly.
  *
  * No lastMessages: label associations are pure metadata.
  */
@@ -51,7 +51,7 @@ function usageText(verb) {
         `*Usage:* \`.${verb} <labelId>\`\n\n` +
         '*Example:* `.label 2`\n\n' +
         '_Labels must be created on your phone first — a linked device cannot make one._\n' +
-        '_Use `.labels` to see the ids available._'
+        '_Find the id on your phone: Settings -> Chats -> Labels._'
     );
 }
 
@@ -88,7 +88,7 @@ function makeLabelCommand(shouldAdd) {
                     return reply(
                         `❌ *"${labelId}" is a label name, not an id.*\n\n` +
                             `Use \`.${name} ${byName.id}\` instead.\n\n` +
-                            '_Use `.labels` to see them all._',
+                            '_Find the id on your phone: Settings -> Chats -> Labels._',
                     );
                 }
             }
@@ -112,39 +112,4 @@ function makeLabelCommand(shouldAdd) {
     };
 }
 
-const listLabels = {
-    name: 'labels',
-    aliases: ['listlabels', 'mylabels'],
-    description: 'List the label ids available on this account',
-    usage: '.labels',
-    ownerOnly: false,
-    groupOnly: false,
-
-    async execute(sock, msg, args, extra = {}) {
-        const reply = extra.reply;
-        const known = readLabels(sock);
-
-        if (!known) {
-            return reply(
-                '❌ This runtime does not expose the label list.\n\n' +
-                    '_Find the label id on your phone under Settings → Chats → Labels, then use `.label <id>`._',
-            );
-        }
-
-        const rows = known.map(labelIdAndName).filter(Boolean);
-        if (!rows.length) {
-            return reply(
-                '📭 *No labels on this account yet.*\n\n' +
-                    '_Create one on your phone first: Settings → Chats → Labels._',
-            );
-        }
-
-        return reply(
-            '🏷️ *Labels*\n\n' +
-                rows.map((l) => `• \`${l.id}\` — ${l.name || '(no name)'}`).join('\n') +
-                '\n\n_Attach with `.label <id>`, detach with `.unlabel <id>`._',
-        );
-    },
-};
-
-module.exports = [makeLabelCommand(true), makeLabelCommand(false), listLabels];
+module.exports = [makeLabelCommand(true), makeLabelCommand(false)];

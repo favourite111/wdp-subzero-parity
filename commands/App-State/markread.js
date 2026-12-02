@@ -50,4 +50,6 @@ function makeMarkCommand(shouldMarkRead) {
     };
 }
 
-module.exports = [makeMarkCommand(true), makeMarkCommand(false)];
+// .markread removed on request. .markunread stays: marking a chat unread is
+// the genuinely useful direction, since reading happens by reading.
+module.exports = makeMarkCommand(false);
