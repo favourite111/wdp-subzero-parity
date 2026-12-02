@@ -176,7 +176,14 @@ function juneFallbackNumber() {
 }
 
 // June only builds its readline prompt when stdin is a TTY and no PAIRING_NUMBER is set.
-const junePhonePrompt = juneLogin.createPhonePrompt(process.env.PAIRING_NUMBER)
+// Reassignable: after a loggedOut the prompt is closed, and re-running the login
+// menu needs it back without a process restart.
+let junePhonePrompt = juneLogin.createPhonePrompt(process.env.PAIRING_NUMBER)
+const resetJunePhonePrompt = () => {
+    try { junePhonePrompt.close() } catch (_) {}
+    junePhonePrompt = juneLogin.createPhonePrompt(process.env.PAIRING_NUMBER)
+    return junePhonePrompt
+}
 const askForJunePhoneNumber = (prompt) => {
     if (junePhonePrompt.isOpen()) return junePhonePrompt.askForPhoneNumber(prompt)
     return Promise.resolve(juneFallbackNumber())
@@ -281,6 +288,24 @@ function isAlreadyFollowingError(error) {
     const statusCode = candidates.map(Number).find(status => Number.isInteger(status))
     const message = String(error?.message || error || '').toLowerCase()
     return statusCode === 409 || message.includes('already') || message.includes('conflict')
+}
+
+// 401 with no numeric code anywhere: Baileys sometimes reports a revoked session
+// only as text. Treat an explicit 'logged out' / 'loggedout' as 401 so the caller's
+// loggedOut branch fires instead of falling through to a blind reconnect.
+function normaliseDisconnectStatus(error) {
+    const direct = [
+        error?.statusCode,
+        error?.output?.statusCode,
+        error?.data?.statusCode,
+        error?.data?.status,
+    ].map(Number).find(n => Number.isInteger(n))
+    if (direct !== undefined) return direct
+    const message = String(error?.message || error || '').toLowerCase()
+    if (message.includes('logged out') || message.includes('loggedout') || message.includes('unlinked')) {
+        return 401
+    }
+    return undefined
 }
 
 function isMalformedNewsletterResponse(error) {
@@ -798,8 +823,19 @@ function clearLoginMethod() {
 // prompt. `--qr-code` skips it entirely.
 async function resolveLoginMethod() {
     // Local credentials that are actually usable make the choice pointless.
+    // A valid local session still has to honour a remembered QR choice. The old
+    // early return set usePairingCode = false and kept whatever loginMethod the
+    // process started with ('number'), so a user who had picked QR once was pushed
+    // onto the QR render path on every subsequent boot even with working creds.
     if (sessionExists() && validateSession()) {
-        usePairingCode = false
+        const rememberMethod = await getLastLoginMethod()
+        if (rememberMethod === 'qr') {
+            loginMethod = 'qr'
+            usePairingCode = false
+        } else {
+            loginMethod = 'session'
+            usePairingCode = false
+        }
         return loginMethod
     }
 
@@ -1285,7 +1321,12 @@ function attachJuneConnectionHandler(sock, state) {
         const { connection, lastDisconnect, qr } = update
 
         if (qr) {
-            if (loginMethod === 'qr' || !usePairingCode) {
+            // Only render when QR is genuinely the chosen method. The old test was
+            // `loginMethod === 'qr' || !usePairingCode`, which fired for a number
+            // login too, because the boot-time early return had already forced
+            // usePairingCode = false.
+            const qrIsChosen = loginMethod === 'qr' || forcedQrMode
+            if (qrIsChosen) {
                 try {
                     const qrcode = require('qrcode')
                     console.log(
@@ -1405,7 +1446,13 @@ function attachJuneConnectionHandler(sock, state) {
         }
 
         if (connection === 'close') {
-            const statusCode = lastDisconnect?.error?.output?.statusCode
+            // The status code is not always on error.output. Baileys puts it on
+            // error.statusCode, on error.data.statusCode, and sometimes only in the
+            // message text ('logged out', 'connection closed'). Reading only
+            // error.output.statusCode meant a real 401 arrived as undefined, the
+            // loggedOut branch never ran, and the bot silently reconnected with
+            // credentials that had just been revoked.
+            const statusCode = normaliseDisconnectStatus(lastDisconnect?.error)
             const reasonName =
                 juneAuth.DISCONNECT_REASONS[statusCode] || 'unknown (' + (statusCode ?? 'no code') + ')'
             juneAuth.printLog(
@@ -1421,10 +1468,22 @@ function attachJuneConnectionHandler(sock, state) {
 
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut && statusCode !== 401
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+                // The device was unlinked from the phone. Wiping ./session is right,
+                // but the old code then reconnected silently with whatever method and
+                // number the process happened to hold from boot - so a bot that had
+                // been running for days on stashed credentials went straight to a QR
+                // or reused a stale number with no way to pick again.
+                // Force a copy of the socket teardown away from the old credentials
+                // and run the login menu afresh.
+                juneAuth.printLog('warning', 'Session unlinked. Clearing credentials and asking how to log in again...')
                 juneLogin.wipeSessionDir()
                 try { clearLoginMethod() } catch (_) {}
-                await delay(3000)
-                connectSocket()
+                global.phoneNumber = null
+                try {
+                    await handleSessionInvalidated()
+                } catch (err) {
+                    juneAuth.printLog('error', 'Re-login failed: ' + err.message)
+                }
                 return
             }
             if (shouldReconnect) {
@@ -1442,6 +1501,32 @@ function attachJuneConnectionHandler(sock, state) {
     })
 }
 
+
+// ── Re-login after the device is unlinked ────────────────────────────────
+//
+// loggedOut/401 means the phone removed this device. Credentials are gone, so the
+// only correct move is to ask how to log in again rather than reconnect with the
+// state the process started with. Kept separate from resolveLoginMethod() so the
+// intent is visible at the call site.
+async function handleSessionInvalidated() {
+    loginMethod = 'number'
+    usePairingCode = true
+    global.phoneNumber = null
+
+    // The prompt was closed when the previous login finished; reopen it so the menu
+    // has somewhere to ask.
+    resetJunePhonePrompt()
+
+    await resolveLoginMethod()
+
+    juneAuth.printLog('info', 'Re-authenticating...')
+    await prepareSession()
+    await delay(1000)
+    connectSocket().catch((error) => {
+        juneAuth.printLog('error', 'Fatal error: ' + error.message)
+        process.exit(1)
+    })
+}
 
 // ── June connectSocket() ─────────────────────────────────────────────────
 //
