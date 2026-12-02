@@ -1912,13 +1912,6 @@ async function connectSocket() {
             }
         })
 
-        sock.ev.on('creds.update', async () => {
-            await saveCreds()
-            saveSession(credsPath)
-            if (authState.source === 'sqlite') juneDatabase.markDatabaseDirty('auth-creds')
-            scheduleCredsUpdateMigration()
-        })
-
         if (!global.presenceStore) global.presenceStore = {}
 
         sock.ev.on('presence.update', ({ id, presences }) => {
