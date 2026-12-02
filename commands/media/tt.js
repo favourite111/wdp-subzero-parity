@@ -2,7 +2,7 @@
 
 const axios = require('axios');
 const database = require('../../database');
-const APIs = require('../../utils/api');
+const APIs = require('../../utils/ai/api');
 
 const processedMessages = new Set();
 

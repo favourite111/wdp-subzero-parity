@@ -11,7 +11,7 @@
  * writes, imports, or falls back to a standalone statistics file.
  */
 
-const database = require('../database');
+const database = require('../../database');
 
 const FLUSH_INTERVAL_MS = 5_000;
 

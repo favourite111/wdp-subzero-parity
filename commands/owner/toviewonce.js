@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const { pipeline } = require('stream/promises');
-const { createTempFilePath, deleteTempFile } = require('../../utils/tempManager');
+const { createTempFilePath, deleteTempFile } = require('../../utils/runtime/tempManager');
 
 const MEDIA_TYPES = Object.freeze({
   imageMessage: 'image',

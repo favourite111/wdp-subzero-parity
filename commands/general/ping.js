@@ -1,5 +1,5 @@
 /* by supreme */
-const { applyFont } = require('../../utils/fontConverter');
+const { applyFont } = require('../../utils/text/fontConverter');
 const database = require('../../database');
 
 module.exports = {

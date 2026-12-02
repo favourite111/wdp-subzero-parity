@@ -4,7 +4,7 @@
  * Reply to the output with a bare number or .fancy <number> to get that style alone.
  */
 
-const { FONTS } = require('../../utils/fontConverter');
+const { FONTS } = require('../../utils/text/fontConverter');
 
 const NORMAL_LOWER  = 'abcdefghijklmnopqrstuvwxyz';
 const NORMAL_UPPER  = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';

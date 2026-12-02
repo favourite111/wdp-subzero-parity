@@ -6,8 +6,8 @@ const { promisify } = require('util');
 const fs = require('fs/promises');
 const webp = require('node-webpmux');
 const { downloadMediaMessage, normalizeMessageContent } = require('@whiskeysockets/baileys');
-const ffmpegPath = require('../../utils/ffmpegPath');
-const { createTempFilePath, deleteTempFile } = require('../../utils/tempManager');
+const ffmpegPath = require('../../utils/media/ffmpegPath');
+const { createTempFilePath, deleteTempFile } = require('../../utils/runtime/tempManager');
 const database = require('../../database');
 
 const run = promisify(execFile);

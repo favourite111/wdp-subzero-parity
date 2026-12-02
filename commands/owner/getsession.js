@@ -6,7 +6,7 @@
  */
 
 const crypto = require('crypto');
-const juneAuth = require('../../utils/juneAuth');
+const juneAuth = require('../../utils/store/juneAuth');
 
 module.exports = {
   name: 'getsession',

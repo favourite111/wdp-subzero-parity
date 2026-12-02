@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const { pipeline } = require('stream/promises');
-const { createTempFilePath, deleteTempFile } = require('./tempManager');
+const { createTempFilePath, deleteTempFile } = require('../runtime/tempManager');
 const { getDeliveryMode } = require('./viewOnceSettings');
 
 const MEDIA_TYPES = Object.freeze({
@@ -164,7 +164,7 @@ async function downloadMediaToFile(candidates, filePath, baileys, sock) {
 function getCachedOriginal(ctx, msg) {
   if (!ctx?.stanzaId) return null;
   try {
-    const antidelete = require('../commands/owner/antidelete');
+    const antidelete = require('../../commands/owner/antidelete');
     const key = {
       remoteJid: ctx.remoteJid || msg.key?.remoteJid,
       remoteJidAlt: ctx.remoteJidAlt || msg.key?.remoteJidAlt,

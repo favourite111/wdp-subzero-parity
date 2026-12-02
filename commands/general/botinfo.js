@@ -1,8 +1,8 @@
 const os = require('os');
 const database = require('../../database');
-const { loadCommands } = require('../../utils/commandLoader');
+const { loadCommands } = require('../../utils/commands/commandLoader');
 const { sendButtons }  = require('../../utils/juneButtons');
-const { applyFont }    = require('../../utils/fontConverter');
+const { applyFont }    = require('../../utils/text/fontConverter');
 
 const botStartTime = Date.now() - Math.floor(process.uptime() * 1000);
 

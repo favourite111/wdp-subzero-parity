@@ -8,8 +8,8 @@ const crypto = require('crypto');
 const database = require('../../database');
 const { PassThrough } = require('stream');
 const ffmpeg = require('fluent-ffmpeg');
-const ffmpegBinary = require('../../utils/ffmpegPath');
-const { webp2png, webp2mp4 } = require('../../utils/webp2mp4');
+const ffmpegBinary = require('../../utils/media/ffmpegPath');
+const { webp2png, webp2mp4 } = require('../../utils/media/webp2mp4');
 
 try {
   const bin = typeof ffmpegBinary === 'function' ? ffmpegBinary() : ffmpegBinary;

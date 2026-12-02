@@ -46,7 +46,7 @@ const ASSET_BY_PLATFORM = {
 };
 
 /** Cache location — data/ is a loader SKIP_DIR, so it survives re-syncs. */
-const CACHE_DIR = path.join(__dirname, '..', 'data', 'ffmpeg');
+const CACHE_DIR = path.join(__dirname, '..', '..', 'data', 'ffmpeg');
 const CACHE_BIN = path.join(CACHE_DIR, 'ffmpeg');
 const LOCK_FILE = path.join(CACHE_DIR, '.downloading');
 

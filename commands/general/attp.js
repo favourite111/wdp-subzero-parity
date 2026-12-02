@@ -3,10 +3,10 @@
  */
 
 const { spawn } = require('child_process');
-const ffmpegPath = require('../../utils/ffmpegPath');
+const ffmpegPath = require('../../utils/media/ffmpegPath');
 const fs = require('fs');
 const path = require('path');
-const { writeExifVid } = require('../../utils/exif');
+const { writeExifVid } = require('../../utils/media/exif');
 
 const PROJECT_ROOT = path.join(__dirname, '../..');
 

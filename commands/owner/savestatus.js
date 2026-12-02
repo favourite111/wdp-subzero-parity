@@ -1,6 +1,6 @@
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 const database = require('../../database');
-const { unwrapMessage, getMessageContextInfo, isViewOnceMessage } = require('../../utils/viewOnce');
+const { unwrapMessage, getMessageContextInfo, isViewOnceMessage } = require('../../utils/viewOnce/viewOnce');
 
 const HAPPY_EMOJI_RE = /^\s*[\p{Extended_Pictographic}\u200d\ufe0f\u20e3\s]+\s*$/u;
 const inFlightTriggers = new Set();

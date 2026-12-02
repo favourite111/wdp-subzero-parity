@@ -42,7 +42,7 @@ const SESSION_DIR_NAME = 'session'
 const ROOT_JUNK_NAME_PATTERN = /^(?:tmp|temp|download|converted|upload|media|sticker)[._-]/i
 const ROOT_JUNK_EXTENSIONS = new Set(['.gif', '.png', '.mp3', '.mp4', '.opus', '.jpg', '.jpeg', '.webp', '.webm', '.zip'])
 
-const BOT_ROOT = path.join(__dirname, '..')
+const BOT_ROOT = path.join(__dirname, '..', '..')
 
 let scheduledInterval = null
 let sweepRunning = false

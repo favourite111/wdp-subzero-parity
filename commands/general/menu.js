@@ -1,7 +1,7 @@
-const { loadCommands } = require('../../utils/commandLoader');
+const { loadCommands } = require('../../utils/commands/commandLoader');
 const { generateWAMessageFromContent } = require('@whiskeysockets/baileys');
 const { sendButtons } = require('../../utils/juneButtons');
-const { applyFont } = require('../../utils/fontConverter');
+const { applyFont } = require('../../utils/text/fontConverter');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');

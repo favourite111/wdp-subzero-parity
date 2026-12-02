@@ -6,7 +6,7 @@ const {
   setDeliveryMode,
   getAutoViewOnceEnabled,
   setAutoViewOnceEnabled,
-} = require('../../utils/viewOnceSettings');
+} = require('../../utils/viewOnce/viewOnceSettings');
 
 const USAGE = 'Usage: `.autovv <on|off|private|public>`';
 

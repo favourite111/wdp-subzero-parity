@@ -20,7 +20,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const COMMANDS_PATH = path.join(__dirname, '..', 'commands');
+// This file lives in utils/commands/, so the bot's commands/ dir is two levels up.
+const COMMANDS_PATH = path.join(__dirname, '..', '..', 'commands');
 
 // Only consider these roots; skip our own transient/temp files if any.
 const SCRIPT_EXT = '.js';

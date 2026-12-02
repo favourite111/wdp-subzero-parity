@@ -1,5 +1,5 @@
 const yts = require('yt-search');
-const APIs = require('../../utils/api');
+const APIs = require('../../utils/ai/api');
 
 async function searchYouTube(query) {
     let lastError;

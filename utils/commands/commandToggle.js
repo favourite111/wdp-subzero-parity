@@ -10,7 +10,7 @@
  * everything (including .enable), so a disabled command can never lock
  * the bot's owner out of the bot.
  */
-const db = require('../database');
+const db = require('../../database');
 
 const KEY = 'disabledCommands';
 

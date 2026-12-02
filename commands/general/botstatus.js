@@ -2,8 +2,8 @@ const os = require('os');
 const database = require('../../database');
 let sendButtons;
 try { ({ sendButtons } = require('../../utils/juneButtons')); } catch (_) { sendButtons = null; }
-const { applyFont }    = require('../../utils/fontConverter');
-const { loadCommands } = require('../../utils/commandLoader');
+const { applyFont }    = require('../../utils/text/fontConverter');
+const { loadCommands } = require('../../utils/commands/commandLoader');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

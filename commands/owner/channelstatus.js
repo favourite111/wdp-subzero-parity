@@ -2,7 +2,7 @@
 
 const database = require('../../database');
 const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { resolveQuoted } = require('../../utils/quotedMedia');
+const { resolveQuoted } = require('../../utils/media/quotedMedia');
 
 const USAGE =
   'Use `.cstatus <channel JID/link> <text...>` to post text directly, or reply to text/media and use `.cstatus [channel JID/link] [caption]`.\n' +

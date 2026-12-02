@@ -4,11 +4,11 @@ const path = require('path');
 const crypto = require('crypto');
 const axios = require('axios');
 const { spawn } = require('child_process');
-const ffmpegPath = require('../../utils/ffmpegPath');
+const ffmpegPath = require('../../utils/media/ffmpegPath');
 const { generateMessageID } = require('@whiskeysockets/baileys');
 const database = require('../../database');
-const { tgsToWebp } = require('../../utils/tgsToWebp');
-const { getTempDir, deleteTempFile } = require('../../utils/tempManager');
+const { tgsToWebp } = require('../../utils/media/tgsToWebp');
+const { getTempDir, deleteTempFile } = require('../../utils/runtime/tempManager');
 
 // Keep bulk-pack progress out of the hosting console by default.
 // Set TELEPACK_DEBUG=1 to restore detailed progress and warning logs.

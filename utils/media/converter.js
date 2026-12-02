@@ -17,7 +17,7 @@ const ffmpegBin = require('./ffmpegPath')
 function ffmpeg(buffer, args = [], ext = '', ext2 = '') {
   return new Promise(async (resolve, reject) => {
     try {
-      const tempDir = path.join(__dirname, '../temp')
+      const tempDir = path.join(__dirname, '../../temp')
       if (!fs.existsSync(tempDir)) {
         fs.mkdirSync(tempDir, { recursive: true })
       }

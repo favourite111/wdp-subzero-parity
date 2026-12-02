@@ -30,7 +30,7 @@ const FONTS = {
 
 function getCurrentFont() {
   try {
-    const db = require('../database');
+    const db = require('../../database');
     return db.getBotSetting('fontStyle') || 'normal';
   } catch {
     return 'normal';
@@ -39,7 +39,7 @@ function getCurrentFont() {
 
 function setCurrentFont(fontName) {
   try {
-    const db = require('../database');
+    const db = require('../../database');
     db.setBotSetting('fontStyle', fontName);
   } catch (_) {}
 }

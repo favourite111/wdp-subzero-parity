@@ -6,8 +6,8 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { exec } = require("child_process");
-const ffmpegPath = require('../../utils/ffmpegPath');
-const APIs = require("../../utils/api");
+const ffmpegPath = require('../../utils/media/ffmpegPath');
+const APIs = require("../../utils/ai/api");
 const { promisify } = require("util");
 const yts = require("yt-search");
 

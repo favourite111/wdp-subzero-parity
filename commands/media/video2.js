@@ -1,5 +1,5 @@
 const yts = require('yt-search');
-const APIs = require('../../utils/api');
+const APIs = require('../../utils/ai/api');
 
 const fetchAudio = async (videoUrl) => {
     const result = await APIs.getSupremeYouTubeAudioByUrl(videoUrl);

@@ -1,5 +1,5 @@
 const { sendButtons } = require('../../utils/juneButtons');
-const { applyFont } = require('../../utils/fontConverter');
+const { applyFont } = require('../../utils/text/fontConverter');
 const axios  = require('axios');
 const fs     = require('fs');
 const path   = require('path');

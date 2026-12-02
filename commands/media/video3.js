@@ -4,7 +4,7 @@ const fs     = require('fs');
 const path   = require('path');
 const os     = require('os');
 const database = require('../../database');
-const APIs = require('../../utils/api');
+const APIs = require('../../utils/ai/api');
 
 module.exports = {
     name: 'video3',

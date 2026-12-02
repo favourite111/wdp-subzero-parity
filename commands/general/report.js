@@ -11,7 +11,7 @@
  *   .report status          — report the quoted status
  */
 
-const { resolveQuoted } = require('../../utils/quotedMedia');
+const { resolveQuoted } = require('../../utils/media/quotedMedia');
 const database = require('../../database');
 
 const REASONS = {

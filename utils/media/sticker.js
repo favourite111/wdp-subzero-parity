@@ -12,7 +12,7 @@ const ffmpeg = require('fluent-ffmpeg');
 const ffmpegPath = require('./ffmpegPath');
 const webpmux = require('node-webpmux');
 const { fileTypeFromBuffer } = require('file-type');
-const database = require('../database');
+const database = require('../../database');
 
 ffmpeg.setFfmpegPath(ffmpegPath()); // fluent-ffmpeg wants a fixed string
 

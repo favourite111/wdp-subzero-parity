@@ -1,6 +1,6 @@
-require('./utils/redactLogPaths').install();
+require('./utils/text/redactLogPaths').install();
 
-require('./utils/shutdown').enforceShutdownChain();
+require('./utils/runtime/shutdown').enforceShutdownChain();
 
 process.on('warning', (warning) => {
     const message = String(warning?.message || '');
@@ -28,9 +28,9 @@ try { chalk.level = Math.max(chalk.level || 0, 1) } catch (_) {}
 
 require('dotenv').config();
 
-const FFMPEG_PATH = require('./utils/ffmpegPath');
+const FFMPEG_PATH = require('./utils/media/ffmpegPath');
 require('fluent-ffmpeg').setFfmpegPath(FFMPEG_PATH());
-const { ensureFfmpegRuntime } = require('./utils/ffmpegRuntime');
+const { ensureFfmpegRuntime } = require('./utils/media/ffmpegRuntime');
 if (FFMPEG_PATH() === 'ffmpeg') {
     ensureFfmpegRuntime();
 }
@@ -138,8 +138,8 @@ const {
 // ── June auth layer ──────────────────────────────────────────────────────
 // WhatsApp auth, login and connection handling lives in these two modules and is
 // wired in below. See utils/juneAuth.js and utils/juneLogin.js.
-const juneAuth = require('./utils/juneAuth')
-const juneLogin = require('./utils/juneLogin')
+const juneAuth = require('./utils/store/juneAuth')
+const juneLogin = require('./utils/store/juneLogin')
 juneAuth.bindVersionFetcher(fetchLatestBaileysVersion)
 
 // Login method for this run. Resolved at boot by resolveLoginMethod(), which shows
@@ -189,9 +189,9 @@ const { rmSync } = require('fs')
 const moment = require('moment-timezone')
 const lolcatjs = require('lolcatjs')
 const { normalizeJidWithLid } = require('./utils/jidHelper')
-const { runFileSweep, startScheduledCleanups, stopScheduledCleanups } = require('./utils/cleanup')
+const { runFileSweep, startScheduledCleanups, stopScheduledCleanups } = require('./utils/runtime/cleanup')
 const { createMessageStore } = require('./utils/messageStore')
-const { applyFont } = require('./utils/fontConverter')
+const { applyFont } = require('./utils/text/fontConverter')
 const {
     atomicWriteFile,
     createDiskManager,
@@ -248,7 +248,7 @@ function log(message, color = 'cyan', isError = false) {
 }
 global.log = log;
 
-const { maskNumber, maskBotId } = require('./utils/redact');
+const { maskNumber, maskBotId } = require('./utils/text/redact');
 
 
 const STARTUP_REPORT_WIDTH = 62

@@ -11,7 +11,7 @@ const fs       = require('fs');
 const { spawnSync } = require('child_process');
 const crypto   = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
-const remoteStore = require('./utils/remoteStore');
+const remoteStore = require('./utils/store/remoteStore');
 
 const DB_DIR  = path.resolve(process.env.JUNE_DB_DIR || path.join(__dirname, 'database'));
 const DB_FILE = path.resolve(process.env.JUNE_DB_FILE || path.join(DB_DIR, 'june-ultra.db'));
@@ -1734,7 +1734,7 @@ const _isValidTimeZone = (v) => {
   try { new Intl.DateTimeFormat('en-US', { timeZone: v }).format(new Date()); return true; }
   catch (_) { return false; }
 };
-const { resolveTimeZone } = require('./utils/tzResolver');
+const { resolveTimeZone } = require('./utils/text/tzResolver');
 
 const _rawStoredTz = () => {
   try {

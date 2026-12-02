@@ -1,5 +1,5 @@
 const yts = require('yt-search');
-const APIs = require('../../utils/api'); // installs the YouTube-only HTTP header-size override
+const APIs = require('../../utils/ai/api'); // installs the YouTube-only HTTP header-size override
 
 // yt-search occasionally throws "title.trim is not a function" (or similar)
 // internally when YouTube returns a malformed/shelf-type result (Mix, Shorts,

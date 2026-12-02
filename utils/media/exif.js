@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const webp = require('node-webpmux');
-const { getTempDir, deleteTempFile } = require('./tempManager');
+const { getTempDir, deleteTempFile } = require('../runtime/tempManager');
 
 // Max file size: 50MB
 const MAX_FILE_SIZE = 50 * 1024 * 1024;

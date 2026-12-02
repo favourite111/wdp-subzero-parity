@@ -9,7 +9,7 @@
  * which the library fills from the `time` we pass.
  */
 
-const { getQuotedKey } = require('../../utils/quotedMessageKey');
+const { getQuotedKey } = require('../../utils/viewOnce/quotedMessageKey');
 
 // ── Durations ─────────────────────────────────────────────────────────────────
 

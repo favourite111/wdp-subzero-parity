@@ -57,12 +57,12 @@ function installGlobalFakeReplies(sock) {
   fakeReplySockets.add(sock);
 }
 
-const { loadCommands, watchCommands } = require('./utils/commandLoader');
-const { viewOnceCacheKey, findCachedViewOnceEntry } = require('./utils/viewOnceCache');
-const { revealViewOnce, getMessageContextInfo, isViewOnceMessage, isSingleEmojiTrigger, isStickerTrigger } = require('./utils/viewOnce');
-const { getDeliveryMode, getAutoViewOnceEnabled } = require('./utils/viewOnceSettings');
-const commandToggle = require('./utils/commandToggle');
-const { addMessage, getActiveUsers, getInactiveUsers } = require('./utils/groupstats');
+const { loadCommands, watchCommands } = require('./utils/commands/commandLoader');
+const { viewOnceCacheKey, findCachedViewOnceEntry } = require('./utils/viewOnce/viewOnceCache');
+const { revealViewOnce, getMessageContextInfo, isViewOnceMessage, isSingleEmojiTrigger, isStickerTrigger } = require('./utils/viewOnce/viewOnce');
+const { getDeliveryMode, getAutoViewOnceEnabled } = require('./utils/viewOnce/viewOnceSettings');
+const commandToggle = require('./utils/commands/commandToggle');
+const { addMessage, getActiveUsers, getInactiveUsers } = require('./utils/runtime/groupstats');
 const { jidDecode, jidEncode } = require('@whiskeysockets/baileys');
 const fs = require('fs');
 const path = require('path');
@@ -1223,7 +1223,7 @@ const handleMessage = async (sock, msg) => {
             return sendBotMessage(sock, from, { text: database.MESSAGES.ownerOnly }, { quoted: createFakeContact(msg) });
           }
 
-          const { applyFont } = require('./utils/fontConverter');
+          const { applyFont } = require('./utils/text/fontConverter');
           return setfontCmd.execute(sock, msg, [body.trim()], {
             from,
             sender,
@@ -1303,7 +1303,7 @@ const handleMessage = async (sock, msg) => {
         sourceMatches &&
         canTargetChat(arSettings.target, isGroup)
       ) {
-        const { reactions } = require('./utils/emojis');
+        const { reactions } = require('./utils/text/emojis');
         const emoji = arSettings.randomMode && Array.isArray(reactions) && reactions.length
           ? reactions[Math.floor(Math.random() * reactions.length)]
           : arSettings.fixedEmoji;
@@ -1465,7 +1465,7 @@ const handleMessage = async (sock, msg) => {
       console.error('[PRESENCE] error:', presenceErr.message);
     }
 
-    const { applyFont } = require('./utils/fontConverter');
+    const { applyFont } = require('./utils/text/fontConverter');
     await database.runWithCommonFooterCommand(command.name, async () => command.execute(sock, msg, args, {
       from,
       sender,

@@ -27,7 +27,7 @@ const CANDIDATES = [
     // 3. Runtime-provisioned binary (utils/ffmpegRuntime.js downloads it from
     //    iqbal-rashed/ytdlp-nodejs on hosts without a system ffmpeg). Lives in
     //    data/ so the loader's mirror-clean never wipes it.
-    path.join(__dirname, '..', 'data', 'ffmpeg', 'ffmpeg'),
+    path.join(__dirname, '..', '..', 'data', 'ffmpeg', 'ffmpeg'),
     // 4. ffmpeg-static package path (only if the binary actually exists)
     (() => { try { const p = require('ffmpeg-static'); return (p && fs.existsSync(p)) ? p : null; } catch { return null; } })(),
 ];

@@ -1,7 +1,7 @@
 'use strict';
 
-const { getDeliveryMode, setDeliveryMode } = require('../../utils/viewOnceSettings');
-const { revealViewOnce } = require('../../utils/viewOnce');
+const { getDeliveryMode, setDeliveryMode } = require('../../utils/viewOnce/viewOnceSettings');
+const { revealViewOnce } = require('../../utils/viewOnce/viewOnce');
 const database = require('../../database');
 
 function describeMode(mode) {

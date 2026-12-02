@@ -1,6 +1,6 @@
 'use strict';
 
-const database = require('../database');
+const database = require('../../database');
 
 const SETTING_KEY = 'viewOnceDeliveryMode';
 const AUTO_ENABLED_KEY = 'autoViewOnceEnabled';
