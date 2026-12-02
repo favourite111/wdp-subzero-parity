@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+# Runtime state — created by the bot at run time, never part of the source.
+# database/ holds the SQLite file, its WAL/SHM sidecars, backups and the
+# native-driver probe cache. The public loader preserves this directory
+# across re-extraction (SKIP_DIRS), which is exactly why settings live there
+# and why it must never be committed.
+database/
+data/
+cache/
+session/
+
+# Build output
+June x on/
+.obfuscate-cache.json
+
+# Environment
+.env
+.env.*
+
+# Logs and editor noise
+*.log
+npm-debug.log*
+.DS_Store
+
+# No lockfiles here on purpose: this repo never installs anything. Dependencies
+# are installed only by the public loader image (Vinpink2/June-Ultra).
+package-lock.json
+yarn.lock
+
+# Build-only deps for .github/workflows/build.yml (installed in CI, never committed)
+.github/build/node_modules/
