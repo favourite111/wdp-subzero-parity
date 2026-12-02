@@ -10,7 +10,9 @@ const processedMessages = new Set();
 
 module.exports = {
   name: 'pinterest',
-  aliases: ['pin', 'pint', 'pindl', 'pinterestdl'],
+  // 'pin' removed: .pin is now the App-State chat-pin command. Keeping it here
+  // made the loader drop the alias with a shadow warning on every boot.
+  aliases: ['pint', 'pindl', 'pinterestdl'],
   category: 'media',
   description: 'Search Pinterest images or download a Pinterest URL',
   usage: '.pin <search terms> | .pinterest <Pinterest URL>',
