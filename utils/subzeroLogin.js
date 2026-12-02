@@ -16,11 +16,23 @@ const path = require('path');
 const readline = require('readline');
 const { printLog, delay } = require('./subzeroAuth');
 
+function makeChalkFallback() {
+    const passthrough = (...args) => args.join(' ');
+    return new Proxy(passthrough, {
+        get(_t, prop) {
+            if (prop === 'level') return 0;
+            return new Proxy(passthrough, this);
+        },
+        apply(_t, _this, args) { return args.join(' '); },
+    });
+}
+
 let chalk;
 try {
-    chalk = require('chalk').default ?? require('chalk');
+    const imported = require('chalk');
+    chalk = imported?.default ?? imported;
 } catch (_) {
-    chalk = { bgBlack: (s) => s, greenBright: (s) => s, black: (s) => s, bgGreen: (s) => s, white: (s) => s };
+    chalk = makeChalkFallback();
 }
 
 // awesome-phonenumber is what SubZero validates with. Keep the require optional so a

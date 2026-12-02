@@ -23,11 +23,26 @@ const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
 
+// Chainable no-op stand-in, used only if chalk is missing entirely.
+function makeChalkFallback() {
+    const passthrough = (...args) => args.join(' ');
+    return new Proxy(passthrough, {
+        get(_t, prop) {
+            if (prop === 'level') return 0;
+            return new Proxy(passthrough, this);
+        },
+        apply(_t, _this, args) { return args.join(' '); },
+    });
+}
+
 let chalk;
 try {
-    chalk = require('chalk').default ?? require('chalk');
+    // chalk v5+ is ESM-only, so require() returns the namespace and the callable
+    // instance lives on .default — the same resolution SubZero uses.
+    const imported = require('chalk');
+    chalk = imported?.default ?? imported;
 } catch (_) {
-    chalk = { gray: (s) => s, bold: (s) => s };
+    chalk = makeChalkFallback();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

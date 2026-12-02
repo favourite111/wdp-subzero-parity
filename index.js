@@ -16,6 +16,16 @@ process.on('warning', (warning) => {
 
     console.warn(`\x1b[33m[ NODE WARNING ] ${message || String(warning)}\x1b[0m`);
 });
+// ── chalk ───────────────────────────────────────────────────────────────────
+// chalk v5+ is ESM-only: require() returns the namespace object and the callable
+// instance lives on .default. SubZero resolves it the same way
+// (require("chalk").default). Without this, every chalk.blue.bold() call throws
+// "Cannot read properties of undefined (reading 'bold')" on boot.
+// Declared first so log() can use it before any other module loads.
+const chalkImport = require('chalk')
+const chalk = chalkImport?.default ?? chalkImport
+try { chalk.level = Math.max(chalk.level || 0, 1) } catch (_) {}
+
 require('dotenv').config();
 
 const FFMPEG_PATH = require('./utils/ffmpegPath');
@@ -108,8 +118,6 @@ console.log = function (message, ...optionalParams) {
 
 const fs = require('fs')
 const BOOT_DEBUG = /^(1|true|yes|on)$/i.test(String(process.env.DEBUG || ''))
-const chalk = require('chalk')
-chalk.level = Math.max(chalk.level || 0, 1)
 const path = require('path')
 const os = require('os')
 const crypto = require('crypto')
@@ -244,7 +252,6 @@ function log(message, color = 'cyan', isError = false) {
     const clean = raw.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '').trim();
     const firstLine = clean.split(/\r?\n/, 1)[0].replace(/\s+/g, ' ').trim();
     const text = firstLine.length > 120 ? `${firstLine.slice(0, 117)}...` : firstLine;
-    const chalk = require('chalk');
     const paint = chalk[color] || chalk.white;
     const output = `${chalk.blue.bold('[ JUNEX ULTRA ]')} ${paint(text)}`;
     if (isError) console.error(output);

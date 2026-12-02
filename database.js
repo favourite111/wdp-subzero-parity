@@ -99,7 +99,11 @@ function isNativeSqlite() {
 let chalkDb = null;
 function dbTint(text) {
   if (chalkDb === null) {
-    try { chalkDb = require('chalk'); } catch (_) { chalkDb = false; }
+    try {
+      // chalk v5+ is ESM-only: the callable instance is on .default.
+      const imported = require('chalk');
+      chalkDb = imported?.default ?? imported;
+    } catch (_) { chalkDb = false; }
   }
   return chalkDb ? chalkDb.gray(text) : text;
 }
