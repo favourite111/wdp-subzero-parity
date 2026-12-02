@@ -2697,14 +2697,47 @@ function applyRemoteRow(namespace, key, value) {
       else stmts.unmuteUser.run(groupId, userId);
       return true;
     }
-    case NS.kv: {
+    case NS.kv:
+    default: {
+      // mirrorKV stores under "<kv>:<namespace>", so the prefix has to be
+      // matched rather than compared.
       const prefix = `${NS.kv}:`;
-      const namespaceName = namespace.startsWith(prefix) ? namespace.slice(prefix.length) : 'default';
+      if (!String(namespace).startsWith(prefix)) return false;
+      const namespaceName = String(namespace).slice(prefix.length) || 'default';
       stmts.setKV.run(namespaceName, key, serial(value));
       return true;
     }
-    default:
-      return false;
+    case NS.antideleteMessage: {
+      const [chatId, messageId] = String(key).split('\u0001');
+      stmts.saveAntideleteMessage.run(
+        chatId,
+        messageId,
+        serial(value?.payload ?? value),
+        Number(value?.storedAt ?? Date.now()),
+      );
+      return true;
+    }
+    case NS.antideleteStatus:
+      stmts.saveAntideleteStatus.run(
+        String(key),
+        serial(value?.payload ?? value),
+        Number(value?.storedAt ?? Date.now()),
+      );
+      return true;
+    case NS.lidMap: {
+      const [direction, user] = String(key).split('\u0001');
+      stmts.saveLidMap.run(direction, user, value?.value ?? null, Number(value?.updatedAt ?? Date.now()));
+      return true;
+    }
+    case NS.profile: {
+      const [rawBotId, rawUserId] = String(key).split('\u0001');
+      // saveProfile() sanitises both ids before storing; mirror the same rule so
+      // a restored row lands on the key loadProfile() will look up.
+      const botId = String(rawBotId || 'default').replace(/[^\w-]/g, '_');
+      const userId = String(rawUserId).replace(/[^\w]/g, '_');
+      stmts.saveProfile.run(botId, userId, serial(value));
+      return true;
+    }
   }
 }
 
