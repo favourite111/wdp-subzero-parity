@@ -44,41 +44,34 @@
  * left alone rather than guessed at.
  */
 
-// Where the bot keeps its local copy of the favourite list.
-const STORE_KEY = 'favoriteChats';
+// Where the bot keeps its local copy of the favourite list. Stored as a JSON
+// array in the bot_settings table via getBotSetting/setBotSetting — the same
+// layer the rest of the bot uses for persistent state.
+const SETTING_KEY = 'favoriteChats';
 
-function getStore(sock) {
-    const db = sock?.botStore?.db || sock?.db || null;
-    if (!db) return null;
-    return db;
-}
-
-function readList(sock) {
-    const db = getStore(sock);
-    if (!db) return null;
+function readList() {
     try {
-        if (typeof db.get === 'function') {
-            const v = db.get(STORE_KEY, 'list');
-            if (Array.isArray(v)) return v;
-            if (typeof v === 'string') return JSON.parse(v);
-            return [];
+        const db = require('../../database');
+        const raw = db.getBotSetting(SETTING_KEY);
+        if (Array.isArray(raw)) return raw;
+        if (typeof raw === 'string' && raw.trim()) {
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
         }
+        return [];
     } catch (_) {
         return null;
     }
-    return null;
 }
 
-function writeList(sock, list) {
-    const db = getStore(sock);
-    if (!db) return false;
+function writeList(list) {
     try {
-        if (typeof db.set === 'function') {
-            db.set(STORE_KEY, 'list', list);
-            return true;
-        }
-    } catch (_) {}
-    return false;
+        const db = require('../../database');
+        db.setBotSetting(SETTING_KEY, list);
+        return true;
+    } catch (_) {
+        return false;
+    }
 }
 
 /** `2348012345678` -> `2348012345678@lid`; anything already carrying @ is kept. */
@@ -171,14 +164,7 @@ const favChat = {
         if (!chatId) return reply('❌ Could not resolve this chat.');
         if (chatId === 'status@broadcast') return reply('❌ Status cannot be favourited.');
 
-        const current = readList(sock);
-        if (current === null) {
-            return reply(
-                '⚠️ *No store to remember favourites in.*\n\n' +
-                    'The bot needs `sock.botStore.db` to hold the list between calls.\n' +
-                    'Without it every write would wipe the others.',
-            );
-        }
+        const current = readList() || [];
 
         if (current.includes(chatId)) {
             return reply(`⭐ *Already a favourite.*\n\n_${shortId(chatId)}_`);
@@ -188,7 +174,7 @@ const favChat = {
         const sent = await sendFavouriteList(sock, next, reply);
         if (sent !== true) return sent;
 
-        if (!writeList(sock, next)) {
+        if (!writeList(next)) {
             return reply('⚠️ Sent, but could not save the list locally — it will drift.');
         }
 
@@ -214,8 +200,7 @@ const unfavChat = {
         const reply = extra.reply;
         if (!chatId) return reply('❌ Could not resolve this chat.');
 
-        const current = readList(sock);
-        if (current === null) return reply('⚠️ *No store to read favourites from.*');
+        const current = readList() || [];
 
         if (!current.includes(chatId)) {
             return reply(`❌ *Not a favourite.*\n\n_${shortId(chatId)}_`);
@@ -225,7 +210,7 @@ const unfavChat = {
         const sent = await sendFavouriteList(sock, next, reply);
         if (sent !== true) return sent;
 
-        writeList(sock, next);
+        writeList(next);
         return reply(
             `☆ *Removed from favourites.*\n\n` +
                 `_${shortId(chatId)}_\n\n` +
@@ -247,12 +232,7 @@ const favChats = {
         const list = Array.isArray(args) ? args : [args];
         const sub = String(list[0] || '').trim().toLowerCase();
 
-        const current = readList(sock);
-        if (current === null) {
-            return reply(
-                '⚠️ *No store available.*\n\nThe bot needs `sock.botStore.db` to hold favourites.',
-            );
-        }
+        const current = readList() || [];
 
         if (sub === 'seed') {
             const ids = list
@@ -266,7 +246,7 @@ const favChats = {
                         '_Ids are stored as given; a bare number becomes `@lid`._',
                 );
             }
-            if (!writeList(sock, ids)) return reply('❌ Could not save the list.');
+            if (!writeList(ids)) return reply('❌ Could not save the list.');
 
             const unique = [...new Set(ids)];
             return reply(
@@ -293,4 +273,4 @@ const favChats = {
 module.exports = [favChat, unfavChat, favChats];
 module.exports.favouritePatch = favouritePatch;
 module.exports.normalizeFavId = normalizeFavId;
-module.exports.STORE_KEY = STORE_KEY;
+module.exports.SETTING_KEY = SETTING_KEY;
