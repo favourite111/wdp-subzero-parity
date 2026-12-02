@@ -26,7 +26,18 @@
  */
 
 // Operations that cannot be sent without a lastMessages array.
+// Operations that cannot be sent without a lastMessages array.
+//
+// `clear` and `markRead` are here because both reconcile against the chat's
+// newest message. `deleteForMe` is NOT: it carries its own key + timestamp and
+// must not be given a lastMessages array.
 const NEEDS_LAST_MESSAGES = new Set(['archive', 'delete', 'clear', 'markRead']);
+
+// Operations where sending a lastMessages array is actively wrong.
+const FORBIDS_LAST_MESSAGES = new Set([
+    'pin', 'mute', 'star', 'pushNameSetting', 'deleteForMe',
+    'addChatLabel', 'removeChatLabel', 'addMessageLabel', 'removeMessageLabel',
+]);
 
 // How many stored messages to send as the reconciliation payload. WhatsApp only
 // needs one; a couple is harmless and covers the case where the newest entry is
@@ -108,6 +119,14 @@ async function applyChatPatch(sock, jid, patch, { lastMessages } = {}) {
         patch = { ...patch, lastMessages: messages };
     }
 
+    // A lastMessages array on an operation that does not take one is itself an
+    // "inconsistent" patch. Strip it rather than trusting the caller.
+    const forbidden = Object.keys(patch).find((k) => FORBIDS_LAST_MESSAGES.has(k));
+    if (forbidden && 'lastMessages' in patch) {
+        const { lastMessages: _drop, ...rest } = patch;
+        patch = rest;
+    }
+
     await sock.chatModify(patch, jid);
     return { ok: true };
 }
@@ -134,4 +153,5 @@ module.exports = {
     isChatModifySupported,
     explain,
     NEEDS_LAST_MESSAGES,
+    FORBIDS_LAST_MESSAGES,
 };
