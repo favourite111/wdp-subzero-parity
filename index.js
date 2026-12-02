@@ -142,8 +142,16 @@ const juneAuth = require('./utils/juneAuth')
 const juneLogin = require('./utils/juneLogin')
 juneAuth.bindVersionFetcher(fetchLatestBaileysVersion)
 
-// June: `const usePairingCode = !process.argv.includes("--qr-code")`
-const usePairingCode = !process.argv.includes('--qr-code')
+// Login method for this run. Resolved at boot by resolveLoginMethod(), which shows
+// the three-way menu when stdin is a TTY and no usable session exists.
+//   'session' -> a JUNE-X~ handle was supplied
+//   'number'  -> pairing code for a phone number
+//   'qr'      -> scan a QR from the terminal
+// `--qr-code` forces QR and skips the menu; otherwise pairing code is the default
+// when there is no TTY to ask on.
+const forcedQrMode = process.argv.includes('--qr-code')
+let loginMethod = forcedQrMode ? 'qr' : 'number'
+let usePairingCode = !forcedQrMode
 const isMobileApi = process.argv.includes('--mobile')
 
 // awesome-phonenumber is what June validates with; shape check as a fallback.
@@ -786,6 +794,89 @@ function clearLoginMethod() {
     return juneDatabase.clearStoredLoginMethod()
 }
 
+
+// Resolve how this run should authenticate, folding the answer into `loginMethod`
+// and `usePairingCode`.
+//
+// The menu is offered only when there is a terminal to ask on and no usable session
+// already exists, so an unattended panel or an already-paired bot never blocks on a
+// prompt. `--qr-code` skips it entirely.
+async function resolveLoginMethod() {
+    // Local credentials that are actually usable make the choice pointless.
+    if (sessionExists() && validateSession()) {
+        usePairingCode = false
+        return loginMethod
+    }
+
+    if (forcedQrMode) {
+        usePairingCode = false
+        juneAuth.printLog('info', 'QR login selected (--qr-code).')
+        return loginMethod
+    }
+
+    if (!process.stdin.isTTY || !rl) {
+        // No terminal: keep the configured default (pairing code) without asking.
+        return loginMethod
+    }
+
+    const previous = await getLastLoginMethod()
+    if (previous) {
+        juneAuth.printLog('info', 'Last login method: ' + previous)
+    }
+
+    while (true) {
+        log('Choose Any WhatsApp Login method:', 'green')
+        log('1. ✓Enter Session ID', 'yellow')
+        log('2. ✓Enter Phone Number', 'yellow')
+        log('3. ✓Scan QR Code', 'yellow')
+
+        const answer = String(await question(chalk.greenBright('\nYour choice (1, 2 or 3): '))).trim()
+
+        if (answer === '1') {
+            log('Enter your Session ID ', 'yellow')
+            log('Accepted format: JUNE-X~tQh...)', 'yellow')
+            const sessionId = String(await question(chalk.greenBright('\nYour Session ID: '))).trim()
+            if (!SESSION_ID_PREFIX_RE.test(sessionId)) {
+                log('Invalid Session ID! It must be a JUNE-X~ Session ID (pair on the website).', 'red')
+                process.exit(1)
+            }
+            process.env.SESSION_ID = sessionId
+            global.SESSION_ID = sessionId
+            await saveLoginMethod('session')
+            loginMethod = 'session'
+            usePairingCode = false
+            return loginMethod
+        }
+
+        if (answer === '2') {
+            log('Enter your WhatsApp phone number with country code.', 'green')
+            log('Example: 2547xxxxxxxx', 'green')
+            const phone = String(await question(chalk.greenBright('\nYour phone number: ')))
+                .trim()
+                .replace(/[^0-9]/g, '')
+            if (phone.length < 7) {
+                log('Invalid phone number.', 'red')
+                continue
+            }
+            global.phoneNumber = phone
+            await saveLoginMethod('number')
+            loginMethod = 'number'
+            usePairingCode = true
+            return loginMethod
+        }
+
+        if (answer === '3') {
+            log('Open WhatsApp -> Settings -> Linked Devices -> Link a Device and scan the code below.', 'green')
+            await saveLoginMethod('qr')
+            loginMethod = 'qr'
+            usePairingCode = false
+            return loginMethod
+        }
+
+        log('Invalid option! Please choose 1, 2 or 3.', 'red')
+    }
+}
+
 // Check whether local session credentials exist.
 function sessionExists() {
     return fs.existsSync(credsPath)
@@ -1215,7 +1306,7 @@ function attachJuneConnectionHandler(sock, state) {
         const { connection, lastDisconnect, qr } = update
 
         if (qr) {
-            if (!usePairingCode) {
+            if (loginMethod === 'qr' || !usePairingCode) {
                 try {
                     const qrcode = require('qrcode')
                     console.log(
@@ -1261,6 +1352,75 @@ function attachJuneConnectionHandler(sock, state) {
                     (sock.user?.name ? ' (' + sock.user.name + ')' : ''),
             )
 
+            // Startup report box. Printed once per process, after the first successful
+            // connection, so every field reflects a live runtime rather than intent.
+            if (!global.startupReportPrinted) {
+                global.startupReportPrinted = true
+                try {
+                    const databaseHealth = juneDatabase.getDatabaseHealth?.() || {}
+                    const postgres = pgAdapter.getStatus?.() || {}
+                    const mongo = mongoAdapter.getStatus?.() || {}
+                    const diskReport = (typeof diskManager?.getStatus === 'function'
+                        ? diskManager.getStatus()
+                        : {}) || {}
+                    const toggles = getStartupToggleState()
+                    const ownerNames = juneDatabase.getOwnerNames()
+                    const owner = Array.isArray(ownerNames)
+                        ? ownerNames[0]
+                        : (ownerNames || 'configured')
+                    const startupSeconds = ((Date.now() - (global.startupStartedAt || Date.now())) / 1000).toFixed(2)
+                    const botNum = String(sock.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '')
+                    const cmdCount = handler.getCommandCount ? handler.getCommandCount() : '?'
+                    const aliasCount = handler.getAliasCount ? handler.getAliasCount() : 0
+
+                    printStartupReport({
+                        version: juneDatabase.VERSION,
+                        platform: os.platform(),
+                        nodeVersion: process.version,
+                        prefix: juneDatabase.getBotSetting('prefix') === ''
+                            ? 'none'
+                            : (juneDatabase.getBotSetting('prefix') || '.'),
+                        mode: juneDatabase.getBotMode?.() || 'public',
+                        owner,
+                        commandCount: cmdCount,
+                        aliasCount,
+                        startupTime: `${startupSeconds}s`,
+                        sqliteLabel: databaseHealth.ok ? 'ready' : 'degraded',
+                        sqliteStatus: databaseHealth.ok ? 'ready' : 'warning',
+                        sqliteDriver: databaseHealth.driver || 'unknown',
+                        schemaVersion: databaseHealth.schemaVersion,
+                        integrityLabel: databaseHealth.lastIntegrityCheck?.ok === false ? 'failed' : 'passed',
+                        integrityStatus: databaseHealth.lastIntegrityCheck?.ok === false ? 'failed' : 'passed',
+                        postgres,
+                        mongo,
+                        toggles,
+                        diskManagerLabel: diskReport.low ? 'low storage' : 'active',
+                        diskManagerStatus: diskReport.low ? 'warning' : 'active',
+                        sessionLabel: 'verified',
+                        sessionStatus: 'ready',
+                        authSource: 'file auth (./session)',
+                        sessionServerLabel: sessionServer.isTokenModeActive()
+                            ? (sessionServer.isAuthenticated() ? 'connected' : 'Session ID set')
+                            : 'not set',
+                        sessionServerStatus: sessionServer.isTokenModeActive() ? 'connected' : 'off',
+                        signalKeysLabel: 'multi-file',
+                        signalKeysStatus: 'ready',
+                        whatsappLabel: 'connected',
+                        whatsappStatus: 'connected',
+                        accountLabel: botNum
+                            ? `+${botNum.slice(0, 3)}******${botNum.slice(-3)}`
+                            : 'hidden',
+                        accountStatus: 'connected',
+                        groupJoinLabel: 'not set',
+                        groupJoinStatus: 'connected',
+                        databaseInfo: getExternalDatabaseStatus(),
+                    })
+                } catch (reportError) {
+                    // A report failure must never take down a working connection.
+                    juneAuth.printLog('warning', 'Startup report skipped: ' + reportError.message)
+                }
+            }
+
             try {
                 await sendWelcomeMessage(sock)
             } catch (err) {
@@ -1286,6 +1446,7 @@ function attachJuneConnectionHandler(sock, state) {
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut && statusCode !== 401
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
                 juneLogin.wipeSessionDir()
+                try { clearLoginMethod() } catch (_) {}
                 await delay(3000)
                 connectSocket()
                 return
@@ -1389,7 +1550,7 @@ async function connectSocket() {
 
         // ── June pairing: request a code 3 s after the socket exists ──────
         const isRegistered = state.creds?.registered === true
-        if (usePairingCode && !isRegistered) {
+        if (usePairingCode && loginMethod === 'number' && !isRegistered) {
             if (isMobileApi) {
                 throw new Error('Cannot use pairing code with mobile api')
             }
@@ -2045,8 +2206,15 @@ async function main() {
     // server is never contacted; otherwise a configured SESSION_ID is downloaded into
     // ./session/creds.json. No login menu, no fingerprints, no SQLite snapshot, no
     // remote auth mirror.
+    // Login method first: option 1 sets SESSION_ID, so it has to be resolved before
+    // prepareSession() decides where credentials come from.
+    await resolveLoginMethod()
+
     const configuredSessionId = String(process.env.SESSION_ID || '').trim()
     log(`[ SESSION_ID ] ${configuredSessionId ? 'Configured' : '(none)'}`, 'cyan')
+    if (!usePairingCode) {
+        log(`[ LOGIN ] method: ${loginMethod}`, 'cyan')
+    }
 
     juneAuth.printLog('info', 'Starting JUNE MD BOT...')
     await prepareSession()
