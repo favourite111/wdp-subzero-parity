@@ -183,12 +183,12 @@ function getThumbnail() {
 
   // 3) Bundled default images
   const defaults = [
-    path.join(__dirname, '../../assets/menu1.jpg'),
-    path.join(__dirname, '../../utils/bot_image.jpg'),
-    path.join(__dirname, '../../utils/menu2.jpg'),
-    path.join(__dirname, '../../utils/menu3.jpg'),
-    path.join(__dirname, '../../utils/menu4.jpg'),
-    path.join(__dirname, '../../utils/menu5.jpg'),
+    path.join(__dirname, '../../utils/media/menu1.jpg'),
+    path.join(__dirname, '../../utils/media/menu2.jpg'),
+    path.join(__dirname, '../../utils/media/menu3.jpg'),
+    path.join(__dirname, '../../utils/media/menu4.jpg'),
+    path.join(__dirname, '../../utils/media/menu5.jpg'),
+    path.join(__dirname, '../../utils/media/bot_image.jpg'),
   ];
   const available = defaults.filter(p => { try { return fs.existsSync(p); } catch { return false; } });
   if (!available.length) return null;
