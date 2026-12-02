@@ -758,12 +758,13 @@ diskManager = createDiskManager({
 global.diskManager = diskManager
 
 
-const rl = process.stdin.isTTY
-    ? readline.createInterface({ input: process.stdin, output: process.stdout })
-    : null
-// Request one answer from the interactive terminal.
-const question = (text) => rl
-    ? new Promise(resolve => rl.question(text, resolve))
+// One readline interface for the whole process. junePhonePrompt (created above) is
+// the owner; a second interface on the same stdin would consume the first one's
+// queued lines, which is what made a login answer vanish and the phone prompt
+// reappear later. `question()` therefore borrows junePhonePrompt and never opens
+// its own.
+const question = (text) => junePhonePrompt.isOpen()
+    ? junePhonePrompt.askForPhoneNumber(text)
     : Promise.resolve('')
 
 
@@ -802,7 +803,7 @@ async function resolveLoginMethod() {
         return loginMethod
     }
 
-    if (!process.stdin.isTTY || !rl) {
+    if (!process.stdin.isTTY || !junePhonePrompt.isOpen()) {
         // No terminal: keep the configured default (pairing code) without asking.
         return loginMethod
     }
@@ -837,19 +838,33 @@ async function resolveLoginMethod() {
         }
 
         if (answer === '2') {
-            log('Enter your WhatsApp phone number with country code.', 'green')
-            log('Example: 2547xxxxxxxx', 'green')
-            const phone = String(await question(chalk.greenBright('\nYour phone number: ')))
-                .trim()
-                .replace(/[^0-9]/g, '')
-            if (phone.length < 7) {
-                log('Invalid phone number.', 'red')
-                continue
+            // Ask until we get something that is actually a phone number. The old
+            // check was `length < 7`, which accepted 22 digits of garbage; that then
+            // failed the stricter check in the socket branch and exited the process.
+            let phone = ''
+            while (true) {
+                log('Enter your WhatsApp phone number with country code.', 'green')
+                log('Example: 2547xxxxxxxx', 'green')
+                const typed = String(await question(chalk.greenBright('\nYour phone number: ')))
+                    .trim()
+                    .replace(/[^0-9]/g, '')
+                if (juneLogin.isValidPhoneNumber(typed)) {
+                    phone = typed
+                    break
+                }
+                // console.error, not `log`: a readline interface suppresses stdout
+                // writes that do not end in a newline, so the old message was often
+                // invisible and the prompt just re-appeared with no explanation.
+                console.error(
+                    chalk.red('Invalid phone number. Use country code and digits only, e.g. 254712345678.'),
+                )
             }
             global.phoneNumber = phone
             await saveLoginMethod('number')
             loginMethod = 'number'
             usePairingCode = true
+            // Free stdin for the socket; the number is already known.
+            junePhonePrompt.close()
             return loginMethod
         }
 
@@ -1512,6 +1527,10 @@ async function connectSocket() {
             let phoneNumber
             if (process.env.PAIRING_NUMBER) {
                 phoneNumber = process.env.PAIRING_NUMBER
+            } else if (global.phoneNumber) {
+                // Already answered in the login menu. Asking again was the duplicate
+                // "Please type your WhatsApp number" prompt in the screenshot.
+                phoneNumber = global.phoneNumber
             } else if (junePhonePrompt.isOpen()) {
                 phoneNumber = await askForJunePhoneNumber(
                     chalk.bgBlack(
