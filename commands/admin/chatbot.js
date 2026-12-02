@@ -24,7 +24,7 @@
  */
 
 'use strict';
-const { getOpenRouterApiKey } = require('../../utils/juneDb/orap.js');
+const { getOpenRouterApiKey } = require('../../utils/ai/orap.js');
 const AIProviders = require('../../utils/ai/aiProviders');
 // { askgpt5: {...}, aiapk: {...}, ... } — the model keys users can pick
 const AI_CHAT_PROVIDERS = AIProviders.CHAT_PROVIDERS;
