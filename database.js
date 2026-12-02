@@ -11,6 +11,7 @@ const fs       = require('fs');
 const { spawnSync } = require('child_process');
 const crypto   = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
+const remoteStore = require('./utils/remoteStore');
 
 const DB_DIR  = path.resolve(process.env.JUNE_DB_DIR || path.join(__dirname, 'database'));
 const DB_FILE = path.resolve(process.env.JUNE_DB_FILE || path.join(DB_DIR, 'june-ultra.db'));
@@ -316,9 +317,16 @@ const REMOTE_IDENTITY_ARGUMENTS = {
   deleteLegacyAuthRecord: [],
 };
 
-function getRemoteAdapter() {
-  // No remote adapters ship any more; storage is SQLite only.
-  return null;
+function getRemoteAdapter(name) {
+  // Only the adapter matching the configured backend is ever active.
+  try {
+    const status = remoteStore.getRemoteStatus();
+    if (!status?.available) return null;
+    if (name && status.name !== name) return null;
+    return remoteStore.getRemoteStore();
+  } catch (_) {
+    return null;
+  }
 }
 
 function remoteDedupeKey(adapter, method, args) {
@@ -386,8 +394,14 @@ function invokeRemote(adapterName, adapter, method, args) {
     });
 }
 
-function mirrorRemote() {
-  // SQLite is the only store. Remote mirroring was removed.
+function mirrorRemote(method, ...args) {
+  // SQLite is the live store; this is the optional remote copy. When no remote
+  // URL is configured the adapter reports unavailable and this is a no-op.
+  try {
+    return remoteStore.mirror(method, ...args);
+  } catch (_) {
+    return false;
+  }
 }
 
 function deleteRemoteKV(namespace, key) {
@@ -2644,20 +2658,98 @@ function backfillRemote() {
   return { pushed, ...counts };
 }
 
-async function restoreFromPostgres() {
-  const result = { restored: 0, skipped: 'no-remote-adapter' };
-  // Rows are written directly into SQLite here, bypassing setBotSetting, so
-  // any cached value may now be stale.
+// Writes one remote row into the matching SQLite table.
+function applyRemoteRow(namespace, key, value) {
+  const NS = remoteStore.NS;
+  if (!db) return false;
+  switch (namespace) {
+    case NS.botSetting:
+      stmts.setBotSetting.run(key, serial(value));
+      return true;
+    case NS.groupSettings:
+      stmts.upsertGroupSettings.run(key, serial(value));
+      return true;
+    case NS.groupStat: {
+      const [groupId, date] = String(key).split('\u0001');
+      stmts.insertGroupStat.run(groupId, date, serial(value));
+      return true;
+    }
+    case NS.user:
+      stmts.upsertUser.run(key, serial(value));
+      return true;
+    case NS.warning: {
+      const [groupId, userId] = String(key).split('\u0001');
+      stmts.upsertWarning.run(
+        groupId,
+        userId,
+        Number(value?.count ?? 0),
+        serial(value?.entries || []),
+      );
+      return true;
+    }
+    case NS.moderator:
+      if (value) stmts.addModerator.run(key);
+      else stmts.removeModerator.run(key);
+      return true;
+    case NS.mutedUser: {
+      const [groupId, userId] = key.split('\u0001');
+      if (value) stmts.muteUser.run(groupId, userId);
+      else stmts.unmuteUser.run(groupId, userId);
+      return true;
+    }
+    case NS.kv: {
+      const prefix = `${NS.kv}:`;
+      const namespaceName = namespace.startsWith(prefix) ? namespace.slice(prefix.length) : 'default';
+      stmts.setKV.run(namespaceName, key, serial(value));
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// Bring the optional remote backend up. Safe when nothing is configured: it
+// resolves to the local no-op adapter.
+async function initRemoteStore() {
+  return remoteStore.initRemoteStore();
+}
+
+// Current remote backend health, for the startup report and /health.
+function getRemoteStatus() {
+  return remoteStore.getRemoteStatus();
+}
+
+// Pull whatever the remote holds into the local SQLite store, without
+// overwriting rows that already exist locally.
+async function restoreFromRemote() {
+  const adapter = getRemoteAdapter();
+  if (!adapter) {
+    return { restored: 0, skipped: 'no-remote-adapter' };
+  }
+  let restored = 0;
+  try {
+    const result = await adapter.restoreIntoLocal((namespace, key, value) => {
+      try {
+        if (applyRemoteRow(namespace, key, value)) restored += 1;
+      } catch (_) { /* skip individual rows */ }
+    });
+    if (result?.restored) restored = result.restored;
+  } catch (error) {
+    return { restored, skipped: error?.message || 'restore-failed' };
+  }
+  // Rows are written directly into SQLite, bypassing the setters, so any cached
+  // value may now be stale.
   clearBotSettingsCache();
-  if (result?.restored > 0) requestBackup('postgres-restore');
-  return result;
+  if (restored > 0) requestBackup('remote-restore');
+  return { restored };
+}
+
+async function restoreFromPostgres() {
+  return restoreFromRemote();
 }
 
 async function restoreFromMongo() {
-  const result = { restored: 0, skipped: 'no-remote-adapter' };
-  clearBotSettingsCache();
-  if (result?.restored > 0) requestBackup('mongo-restore');
-  return result;
+  return restoreFromRemote();
 }
 
 // ─── Database Reset ────────────────────────────────────────────────────────────
@@ -2778,7 +2870,7 @@ module.exports = {
   runIntegrityCheck, getDatabaseHealth, createBackup: () => createAtomicBackup('manual'), flushBackup, shutdownDatabase, markDatabaseDirty,
   runDatabaseMaintenance, vacuumDatabase, pruneAntideleteData,
   processRemoteSyncQueue, getRemoteSyncQueueStats,
-  restoreFromPostgres, restoreFromMongo, backfillRemote,
+  restoreFromPostgres, restoreFromMongo, restoreFromRemote, initRemoteStore, getRemoteStatus, backfillRemote,
   resetDatabase,
 };
 

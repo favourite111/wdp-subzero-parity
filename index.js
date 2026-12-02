@@ -475,6 +475,8 @@ function printStartupReport(data = {}) {
         startupRow('Driver', data.sqliteDriver || 'sql.js-fallback'),
         startupRow('Schema', data.schemaVersion ? `v${data.schemaVersion}` : '—'),
         startupRow('Integrity', data.integrityLabel || 'passed', data.integrityStatus || 'passed'),
+        startupRow('Remote mirror', data.remoteLabel || 'SQLite only',
+            (data.remoteLabel || '').includes('connected') ? 'connected' : 'not_set'),
     ];
     
     const configuredExternal = (dbInfo.databases || []).filter((entry) => entry.configured)
@@ -1167,10 +1169,21 @@ setInterval(() => memoryWatchdog(), MEMORY_WATCHDOG_INTERVAL_MS)
 
 
 
-// Summarize configured external database health.
-// Storage is SQLite only; no external database is ever attached.
+// Summarize the optional remote backend's health.
 function getExternalDatabaseStatus() {
+    const status = (() => {
+        try { return juneDatabase.getRemoteStatus() } catch (_) { return null }
+    })()
+
     const databases = []
+    if (status?.configured) {
+        databases.push({
+            name: status.name === 'postgres' ? 'PostgreSQL' : 'MongoDB',
+            configured: true,
+            connected: status.available === true,
+            error: status.available ? null : (status.lastError || 'connection unavailable'),
+        })
+    }
 
     return {
         configured: databases.some((entry) => entry.configured),
@@ -1339,6 +1352,11 @@ function attachJuneConnectionHandler(sock, state) {
                         sessionLabel: 'verified',
                         sessionStatus: 'ready',
                         authSource: 'file auth (./session)',
+                        remoteLabel: (() => {
+                            const st = (() => { try { return juneDatabase.getRemoteStatus() } catch (_) { return null } })()
+                            if (!st?.configured) return 'SQLite only'
+                            return st.available ? `${st.name} · connected` : `${st.name} · offline`
+                        })(),
 
                         signalKeysLabel: 'multi-file',
                         signalKeysStatus: 'ready',
@@ -2098,6 +2116,9 @@ async function main() {
         configuredBotId = buildLocalBotId(botIdSource)
     }
     global.__BOT_ID_SOURCE__ = botIdSource || null
+    // Remote backend identity: every row is scoped by this, so two bots sharing
+    // one Postgres/Mongo database never collide.
+    global.__REMOTE_BOT_ID__ = configuredBotId
     if (!botIdSource && (process.env.DATABASE_URL || process.env.MONGODB_URI || process.env.MONGO_URL)) {
         log('[ BOT ID ] No SESSION_ID set — bot data is saved under the shared name '
           + `"${configuredBotId}".\n`
@@ -2108,8 +2129,26 @@ async function main() {
           + '    (Old way still works: PN=<your number> in .env)', 'yellow')
     }
 
-    // Storage is SQLite only. The Postgres/Mongo mirrors were removed; DATABASE_URL,
-    // POSTGRES_URL and MONGO_URL are no longer consulted.
+    // Optional remote mirror. No URL configured means the local no-op adapter and
+    // SQLite stays the only store; otherwise Postgres/Mongo come up here and any
+    // scoped rows are pulled back into SQLite before the socket opens.
+    try {
+        await juneDatabase.initRemoteStore()
+        const remote = juneDatabase.getRemoteStatus()
+        if (remote.configured) {
+            if (remote.available) {
+                log(`[ DB ] ${remote.name} mirror connected.`, 'green')
+                const restored = await juneDatabase.restoreFromRemote()
+                if (restored.restored > 0) {
+                    log(`[ DB ] Restored ${restored.restored} records from the ${remote.name} mirror.`, 'green')
+                }
+            } else {
+                log(`[ DB ] ${remote.name} mirror unavailable (${remote.lastError || 'unknown'}) — continuing on SQLite.`, 'yellow')
+            }
+        }
+    } catch (error) {
+        log(`[ DB ] Remote mirror skipped: ${error.message}`, 'yellow')
+    }
 
     // No remote auth mirror participates in the connection flow.
 
@@ -2395,9 +2434,7 @@ function startKeepAliveServer() {
                     integrity: databaseHealth.lastIntegrityCheck,
                     maintenance: databaseHealth.maintenance,
                     remoteSync: databaseHealth.remoteSync,
-                    authMirror: databaseHealth.authMirror,
-                    postgres: databaseHealth.postgres,
-                    mongo: databaseHealth.mongo,
+                    remote: (() => { try { return juneDatabase.getRemoteStatus() } catch (_) { return null } })(),
                 },
                 stability: {
                     replayDrain: replayDrain.getStats(),
