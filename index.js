@@ -763,9 +763,15 @@ global.diskManager = diskManager
 // queued lines, which is what made a login answer vanish and the phone prompt
 // reappear later. `question()` therefore borrows junePhonePrompt and never opens
 // its own.
-const question = (text) => junePhonePrompt.isOpen()
-    ? junePhonePrompt.askForPhoneNumber(text)
-    : Promise.resolve('')
+// A blank line above the prompt is written here, not baked into the prompt text:
+// readline's first act is \x1b[1G\x1b[0J (cursor to column 0, erase below), so a
+// prompt beginning with \n puts the newline *after* the erase and the next redraw
+// wipes whatever the user typed.
+const question = (text) => {
+    if (!junePhonePrompt.isOpen()) return Promise.resolve('')
+    process.stdout.write('\n')
+    return junePhonePrompt.askForPhoneNumber(text)
+}
 
 
 // Persist the selected login method.
@@ -819,12 +825,12 @@ async function resolveLoginMethod() {
         log('2. ✓Enter Phone Number', 'yellow')
         log('3. ✓Scan QR Code', 'yellow')
 
-        const answer = String(await question(chalk.greenBright('\nYour choice (1, 2 or 3): '))).trim()
+        const answer = String(await question(chalk.greenBright('Your choice (1, 2 or 3): '))).trim()
 
         if (answer === '1') {
             log('Enter your Session ID ', 'yellow')
             log('Accepted format: JUNE-X~tQh...)', 'yellow')
-            const sessionId = String(await question(chalk.greenBright('\nYour Session ID: '))).trim()
+            const sessionId = String(await question(chalk.greenBright('Your Session ID: '))).trim()
             if (!SESSION_ID_PREFIX_RE.test(sessionId)) {
                 log('Invalid Session ID! It must be a JUNE-X~ Session ID (pair on the website).', 'red')
                 process.exit(1)
@@ -845,7 +851,7 @@ async function resolveLoginMethod() {
             while (true) {
                 log('Enter your WhatsApp phone number with country code.', 'green')
                 log('Example: 2547xxxxxxxx', 'green')
-                const typed = String(await question(chalk.greenBright('\nYour phone number: ')))
+                const typed = String(await question(chalk.greenBright('Your phone number: ')))
                     .trim()
                     .replace(/[^0-9]/g, '')
                 if (juneLogin.isValidPhoneNumber(typed)) {
