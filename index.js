@@ -197,18 +197,7 @@ const {
     createDiskManager,
 } = require('./utils/juneDb/runtimeProtection')
 const juneDatabase = require('./database')
-const pgAdapter = require('./utils/juneDb/pgAdapter')
-const mongoAdapter = require('./utils/juneDb/mongoAdapter')
 const replayDrain = require('./utils/juneDb/replayDrain')
-const {
-    cleanupSessionQuarantines,
-    getSessionIdFingerprint,
-    setSessionIdFingerprint,
-    setSessionIdRevokedFingerprint,
-    setAuthConnectionVerified,
-    clearSQLiteAuth,
-} = require('./utils/juneDb/auth-state')
-const sessionServer = require('./utils/juneDb/sessionServer')
 
 // Keep outgoing-message sanitation in the existing socket bootstrap file.
 // Child-process errors can contain local deployment paths; never expose those in WhatsApp replies.
@@ -546,7 +535,6 @@ function printStartupReport(data = {}) {
         startupRow('Session', data.sessionLabel || 'restored', data.sessionStatus || 'ready'),
         startupRow('Auth source', data.authSource || 'SQLite'),
         startupRow('Signal keys', data.signalKeysLabel || 'verified', data.signalKeysStatus || 'ready'),
-        startupRow('Session Srv', data.sessionServerLabel || 'not set', data.sessionServerStatus || 'off'),
         startupSeparator(),
         startupHeading('CONNECTION'),
         startupRow('WhatsApp', data.whatsappLabel || 'connecting', data.whatsappStatus || 'connecting'),
@@ -658,7 +646,7 @@ const envPath = path.join(process.cwd(), '.env')
 if (!fs.existsSync(envPath)) {
     const defaultEnv = [
         '# June Ultra — Environment Variables',
-        `# Official session mechanism: pair at ${sessionServer.getServerUrl()}/pair`,
+        `# Official session mechanism: pair at ${juneAuth.SERVER_URL}/pair`,
         '# and paste your JUNE-X~ Session ID here.',
         'SESSION_ID=',
         '',
@@ -740,9 +728,7 @@ function clearSessionFiles() {
         clearPersistedSessionErrorState()
         global.errorRetryCount = 0
         clearSession()
-        clearSQLiteAuth(juneDatabase._db, 'session-cleared')
         juneDatabase.clearRemoteAuthState()
-        clearSessionIdFingerprint()
         juneDatabase.markDatabaseDirty('session-cleared')
         log('[ SESSION ] files cleared successfully.', 'green')
     } catch (e) {
@@ -915,53 +901,26 @@ function hasUsableFileSession() {
     }
 }
 
-// Remember the active session fingerprint.
-function rememberSessionIdFingerprint(fingerprint) {
-    if (!fingerprint) return false
-
-    setSessionIdFingerprint(juneDatabase._db, fingerprint)
-    const persisted = getSessionIdFingerprint(juneDatabase._db)
-    if (persisted !== fingerprint) {
-        log('[ AUTH META ] SESSION_ID fingerprint could not be verified in SQLite.', 'red', true)
-        return false
-    }
-
-    juneDatabase.markDatabaseDirty('session-id-fingerprint')
-    return true
-}
-
-// Clear the remembered session fingerprint.
-function clearSessionIdFingerprint() {
-    setSessionIdFingerprint(juneDatabase._db, null)
-    juneDatabase.markDatabaseDirty('session-id-fingerprint-cleared')
-}
-
-// Mark a session fingerprint as revoked.
-function markSessionIdFingerprintRevoked(fingerprint) {
-    if (!fingerprint) return
-    setSessionIdRevokedFingerprint(juneDatabase._db, fingerprint)
-    juneDatabase.markDatabaseDirty('session-id-revoked')
-}
-
-// Clear the revoked session fingerprint.
-function clearRevokedSessionIdFingerprint() {
-    setSessionIdRevokedFingerprint(juneDatabase._db, null)
-    juneDatabase.markDatabaseDirty('session-id-revocation-cleared')
-}
-
-// Remove expired quarantined session data.
+// Remove leftover session quarantine folders from earlier runs.
+// Multi-file auth keeps everything in ./session, so a quarantine is just an
+// abandoned copy of an old session directory.
 function cleanupExpiredSessionQuarantines(source = 'startup') {
-    const result = cleanupSessionQuarantines(sessionDir)
-    if (result.removed.length > 0) {
-        const details = []
-        if (result.removedByRetention) details.push(`${result.removedByRetention} expired`)
-        if (result.removedByLimit) details.push(`${result.removedByLimit} over limit`)
-        log(
-            `[ SESSION ] Removed ${result.removed.length} quarantine(s) during ${source}${details.length ? ` (${details.join(', ')})` : ''}.`,
-            'yellow'
-        )
+    const removed = []
+    try {
+        const parent = path.dirname(sessionDir)
+        const base = path.basename(sessionDir) + '.quarantine-'
+        for (const entry of fs.readdirSync(parent)) {
+            if (!entry.startsWith(base)) continue
+            try {
+                fs.rmSync(path.join(parent, entry), { recursive: true, force: true })
+                removed.push(entry)
+            } catch (_) { /* leave it for the next sweep */ }
+        }
+    } catch (_) { /* no parent dir yet */ }
+    if (removed.length > 0) {
+        log(`[ SESSION ] Removed ${removed.length} quarantine(s) during ${source}.`, 'yellow')
     }
-    return result
+    return { removed }
 }
 
 // Move the current session aside before replacement.
@@ -993,7 +952,7 @@ async function checkAndHandleSessionFormat() {
             log(chalk.black.bgRedBright('[ERROR]: The raw-session SESSION_ID format was RETIRED.'), 'white')
             log(chalk.white.bgRedBright('Your SESSION_ID is an old Ultra-X:~/JUNE-MD:~/June-Ultra:~ base64 string.'), 'white')
             log(chalk.white.bgRedBright('These no longer work. Migrate now:'), 'white')
-            log(chalk.white.bgRedBright(`  1. Pair at ${sessionServer.getServerUrl()}/pair`), 'white')
+            log(chalk.white.bgRedBright(`  1. Pair at ${juneAuth.SERVER_URL}/pair`), 'white')
             log(chalk.white.bgRedBright('  2. Set SESSION_ID to your new JUNE-X~ Session ID'), 'white')
             log(chalk.white.bgRedBright('  3. Restart the bot. Exiting in 30 seconds...'), 'white')
             await delay(30000)
@@ -1002,7 +961,7 @@ async function checkAndHandleSessionFormat() {
         if (!SESSION_ID_PREFIX_RE.test(sessionId.trim())) {
             log('[ERROR]: Invalid SESSION_ID format.', 'yellow')
             log('[SESSION ID] Must be a JUNE-X~ Session ID (e.g. JUNE-X~ab12cd).', 'yellow')
-            log(`Get one at ${sessionServer.getServerUrl()}/pair — then restart. Exiting in 20 seconds...`, 'yellow')
+            log(`Get one at ${juneAuth.SERVER_URL}/pair — then restart. Exiting in 20 seconds...`, 'yellow')
             await delay(20000)
             process.exit(1)
         }
@@ -1209,23 +1168,9 @@ setInterval(() => memoryWatchdog(), MEMORY_WATCHDOG_INTERVAL_MS)
 
 
 // Summarize configured external database health.
+// Storage is SQLite only; no external database is ever attached.
 function getExternalDatabaseStatus() {
-    const postgres = pgAdapter.getStatus?.() || {}
-    const mongo = mongoAdapter.getStatus?.() || {}
-    const databases = [
-        {
-            name: 'PostgreSQL',
-            configured: Boolean(postgres.configured || String(process.env.DATABASE_URL || '').trim()),
-            connected: postgres.available === true,
-            error: postgres.lastError ? 'connection unavailable' : null,
-        },
-        {
-            name: 'MongoDB',
-            configured: Boolean(mongo.configured || String(process.env.MONGODB_URI || process.env.MONGO_URL || '').trim()),
-            connected: mongo.available === true,
-            error: mongo.lastError ? 'connection unavailable' : null,
-        },
-    ]
+    const databases = []
 
     return {
         configured: databases.some((entry) => entry.configured),
@@ -1328,7 +1273,6 @@ function attachJuneConnectionHandler(sock, state) {
             global.botState = 'connected'
             global.isBotConnected = false
             global.connectedAt = Date.now()
-            try { setAuthConnectionVerified(juneDatabase._db, true) } catch (_) {}
             replayDrain.markConnectionOpen()
             global.phoneNumber = null
             junePhonePrompt.close()
@@ -1358,8 +1302,6 @@ function attachJuneConnectionHandler(sock, state) {
                 global.startupReportPrinted = true
                 try {
                     const databaseHealth = juneDatabase.getDatabaseHealth?.() || {}
-                    const postgres = pgAdapter.getStatus?.() || {}
-                    const mongo = mongoAdapter.getStatus?.() || {}
                     const diskReport = (typeof diskManager?.getStatus === 'function'
                         ? diskManager.getStatus()
                         : {}) || {}
@@ -1391,18 +1333,13 @@ function attachJuneConnectionHandler(sock, state) {
                         schemaVersion: databaseHealth.schemaVersion,
                         integrityLabel: databaseHealth.lastIntegrityCheck?.ok === false ? 'failed' : 'passed',
                         integrityStatus: databaseHealth.lastIntegrityCheck?.ok === false ? 'failed' : 'passed',
-                        postgres,
-                        mongo,
                         toggles,
                         diskManagerLabel: diskReport.low ? 'low storage' : 'active',
                         diskManagerStatus: diskReport.low ? 'warning' : 'active',
                         sessionLabel: 'verified',
                         sessionStatus: 'ready',
                         authSource: 'file auth (./session)',
-                        sessionServerLabel: sessionServer.isTokenModeActive()
-                            ? (sessionServer.isAuthenticated() ? 'connected' : 'Session ID set')
-                            : 'not set',
-                        sessionServerStatus: sessionServer.isTokenModeActive() ? 'connected' : 'off',
+
                         signalKeysLabel: 'multi-file',
                         signalKeysStatus: 'ready',
                         whatsappLabel: 'connected',
@@ -2122,13 +2059,34 @@ async function connectSocket() {
 
 
 
+// Stable per-bot identifier, so several bots pointed at the same remote database
+// never overwrite each other's rows.
+function buildLocalBotId(source) {
+    const raw = String(source || '').replace(/\D/g, '');
+    if (raw) return `june-ultra-main-tk-${raw}`;
+    return 'june-ultra-main';
+}
+
+// Bot-id suffix derived from a JUNE-X~ session handle, so two bots sharing one
+// remote database never collide. Returns null when no usable handle is set.
+function botIdSuffixFromSessionId(sessionId) {
+    const raw = String(sessionId || '').trim();
+    if (!raw) return null;
+    try {
+        const { body } = juneAuth.parseSessionHandle(raw);
+        return body;
+    } catch (_) {
+        return null;
+    }
+}
+
 // Start the bot process and its supporting services.
 async function main() {
     await juneDatabase.ready
     const explicitBotIdSource = process.env.PN || process.env.JUNE_PN ||
         process.env.JUNE_BOT_ID || process.env.BOT_ID || process.env.OWNER_NUMBER
     const handleBotId = explicitBotIdSource ? null
-        : sessionServer.handleBotIdSuffix(sessionServer.getConfiguredToken())
+        : botIdSuffixFromSessionId(process.env.SESSION_ID)
     let botIdSource
     let configuredBotId
     if (handleBotId) {
@@ -2137,13 +2095,11 @@ async function main() {
         log(`[ BOT ID ] Session ID identity active — bot_id="${maskBotId(configuredBotId)}" (no PN needed).`, 'cyan')
     } else {
         botIdSource = explicitBotIdSource || juneDatabase.getOwners()?.[0]
-        configuredBotId = pgAdapter.buildBotId(botIdSource)
+        configuredBotId = buildLocalBotId(botIdSource)
     }
     global.__BOT_ID_SOURCE__ = botIdSource || null
-    pgAdapter.setBotId(configuredBotId)
-    mongoAdapter.setBotId(configuredBotId)
     if (!botIdSource && (process.env.DATABASE_URL || process.env.MONGODB_URI || process.env.MONGO_URL)) {
-        log('[ BOT ID ] No SESSION_ID set — cloud data (Postgres/Mongo) is saved under the shared name '
+        log('[ BOT ID ] No SESSION_ID set — bot data is saved under the shared name '
           + `"${configuredBotId}".\n`
           + '  • Running only ONE bot on this database? You can ignore this.\n'
           + '  • Running more than one bot on the same database? They will overwrite each other\'s data.\n'
@@ -2152,33 +2108,8 @@ async function main() {
           + '    (Old way still works: PN=<your number> in .env)', 'yellow')
     }
 
-    const [pgStatus, mongoStatus] = await Promise.all([
-        pgAdapter.init(),
-        mongoAdapter.init(),
-    ])
-    if (pgStatus.available) {
-        const restored = await juneDatabase.restoreFromPostgres()
-        if (restored.restored > 0) {
-            log(`[ PG ] Restored ${restored.restored} missing local database records.`, 'green')
-        }
-    }
-    if (mongoStatus.available) {
-        const restored = await juneDatabase.restoreFromMongo()
-        if (restored.restored > 0) {
-            log(`[ MONGO ] Restored ${restored.restored} missing local database records.`, 'green')
-        }
-    }
-
-    if (pgStatus.available || mongoStatus.available) {
-        try {
-            const pushed = juneDatabase.backfillRemote()
-            if (pushed.pushed > 0) {
-                log(`[ SYNC ] Backfilled ${pushed.pushed} records to the remote mirror.`, 'cyan')
-            }
-        } catch (e) {
-            log(`[ SYNC ] Backfill skipped: ${e.message}`, 'yellow')
-        }
-    }
+    // Storage is SQLite only. The Postgres/Mongo mirrors were removed; DATABASE_URL,
+    // POSTGRES_URL and MONGO_URL are no longer consulted.
 
     // No remote auth mirror participates in the connection flow.
 
