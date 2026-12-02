@@ -18,7 +18,7 @@ process.on('warning', (warning) => {
 });
 // ── chalk ───────────────────────────────────────────────────────────────────
 // chalk v5+ is ESM-only: require() returns the namespace object and the callable
-// instance lives on .default. SubZero resolves it the same way
+// instance lives on .default. June resolves it the same way
 // (require("chalk").default). Without this, every chalk.blue.bold() call throws
 // "Cannot read properties of undefined (reading 'bold')" on boot.
 // Declared first so log() can use it before any other module loads.
@@ -135,18 +135,18 @@ const {
     delay
 } = require('@whiskeysockets/baileys')
 
-// ── SubZero parity layer ────────────────────────────────────────────────────
+// ── June auth layer ──────────────────────────────────────────────────────
 // WhatsApp auth, login and connection handling lives in these two modules and is
-// wired in below. See utils/subzeroAuth.js and utils/subzeroLogin.js.
-const subzeroAuth = require('./utils/subzeroAuth')
-const subzeroLogin = require('./utils/subzeroLogin')
-subzeroAuth.bindVersionFetcher(fetchLatestBaileysVersion)
+// wired in below. See utils/juneAuth.js and utils/juneLogin.js.
+const juneAuth = require('./utils/juneAuth')
+const juneLogin = require('./utils/juneLogin')
+juneAuth.bindVersionFetcher(fetchLatestBaileysVersion)
 
-// SubZero: `const usePairingCode = !process.argv.includes("--qr-code")`
+// June: `const usePairingCode = !process.argv.includes("--qr-code")`
 const usePairingCode = !process.argv.includes('--qr-code')
 const isMobileApi = process.argv.includes('--mobile')
 
-// awesome-phonenumber is what SubZero validates with; shape check as a fallback.
+// awesome-phonenumber is what June validates with; shape check as a fallback.
 const parsePhoneNumber = (() => {
     try {
         return require('awesome-phonenumber').parsePhoneNumber
@@ -155,8 +155,8 @@ const parsePhoneNumber = (() => {
     }
 })()
 
-// SubZero: `const fallbackNumber = config.pairingNumber || config.ownerNumber || "263719647303"`
-function subzeroFallbackNumber() {
+// June: `const fallbackNumber = config.pairingNumber || config.ownerNumber || "263719647303"`
+function juneFallbackNumber() {
     if (process.env.PAIRING_NUMBER) return String(process.env.PAIRING_NUMBER)
     try {
         const owners = juneDatabase.getOwners?.() || []
@@ -167,11 +167,11 @@ function subzeroFallbackNumber() {
     return '263719647303'
 }
 
-// SubZero only builds its readline prompt when stdin is a TTY and no PAIRING_NUMBER is set.
-const subzeroPhonePrompt = subzeroLogin.createPhonePrompt(process.env.PAIRING_NUMBER)
-const askForSubzeroPhoneNumber = (prompt) => {
-    if (subzeroPhonePrompt.isOpen()) return subzeroPhonePrompt.askForPhoneNumber(prompt)
-    return Promise.resolve(subzeroFallbackNumber())
+// June only builds its readline prompt when stdin is a TTY and no PAIRING_NUMBER is set.
+const junePhonePrompt = juneLogin.createPhonePrompt(process.env.PAIRING_NUMBER)
+const askForJunePhoneNumber = (prompt) => {
+    if (junePhonePrompt.isOpen()) return junePhonePrompt.askForPhoneNumber(prompt)
+    return Promise.resolve(juneFallbackNumber())
 }
 
 const NodeCache = require('node-cache')
@@ -623,7 +623,7 @@ async function applyPersistedRuntimeSettings() {
 let handler = null
 const { saveSession, getSession, clearSession } = juneDatabase
 
-// SubZero keeps its auth in ./session relative to the working directory (process.cwd()).
+// June keeps its auth in ./session relative to the working directory (process.cwd()).
 // Every auth consumer (downloader, validator, useMultiFileAuthState) uses this one path.
 const sessionDir = path.join(process.cwd(), juneDatabase.SESSION_NAME || 'session')
 
@@ -799,16 +799,16 @@ function sessionExists() {
     return fs.existsSync(credsPath)
 }
 
-// SubZero validateSession(): creds.json must carry noiseKey, signedIdentityKey and
+// June validateSession(): creds.json must carry noiseKey, signedIdentityKey and
 // signedPreKey and must not be marked registered:false. Anything else is discarded.
 function validateSession() {
-    return subzeroAuth.validateSession()
+    return juneAuth.validateSession()
 }
 
-// SubZero prepareSession(): valid local credentials win; the session server is only
+// June prepareSession(): valid local credentials win; the session server is only
 // consulted when they are missing/invalid and a SESSION_ID is configured.
 async function prepareSession() {
-    return subzeroAuth.prepareSession(String(process.env.SESSION_ID || '').trim())
+    return juneAuth.prepareSession(String(process.env.SESSION_ID || '').trim())
 }
 
 // Create a stable fingerprint for a session handle.
@@ -1192,33 +1192,33 @@ async function getBaileysVersion() {
     return _baileysVersionCache
 }
 
-// ── SubZero parity: pairing code + connection.update ────────────────────────
+// ── June pairing code + connection.update ────────────────────────────────
 
-// SubZero formats the code XXXX-XXXX, prints it with its own styling, and retries
+// June formats the code XXXX-XXXX, prints it with its own styling, and retries
 // up to 3 times — wiping ./session and recreating the socket between attempts.
 async function generatePairingCode(sock, number, attempt = 1) {
-    const ok = await subzeroLogin.requestAndPrintPairingCode(sock, number)
+    const ok = await juneLogin.requestAndPrintPairingCode(sock, number)
     if (ok) {
-        subzeroPhonePrompt.close()
+        junePhonePrompt.close()
         return true
     }
     if (attempt < 3) {
-        subzeroLogin.wipeSessionDir()
+        juneLogin.wipeSessionDir()
         await delay(3000)
         connectSocket()
         return false
     }
-    subzeroAuth.printLog('error', 'All 3 pairing attempts failed. Please restart manually.')
+    juneAuth.printLog('error', 'All 3 pairing attempts failed. Please restart manually.')
     return false
 }
 
-// SubZero's connection.update logic, verbatim in behaviour:
+// connection.update handling:
 //   qr        → render only when pairing is disabled (--qr-code)
 //   open      → reset the close counter, log success, announce the account
 //   close     → 401/loggedOut wipes ./session and reconnects; anything else backs
 //               off exponentially (5 s × 1.6^n, capped at 60 s)
 //   405       → drop the cached WA Web version so the next attempt resolves a new one
-function attachSubzeroConnectionHandler(sock, state) {
+function attachJuneConnectionHandler(sock, state) {
     sock.ev.on('connection.update', async (update) => {
         const { connection, lastDisconnect, qr } = update
 
@@ -1239,16 +1239,16 @@ function attachSubzeroConnectionHandler(sock, state) {
         }
 
         if (connection === 'open') {
-            subzeroAuth.noteConnectionOpen()
-            global._subzeroReconnects = 0
-            subzeroAuth.printLog('success', 'SubZero Bot connected successfully!')
+            juneAuth.noteConnectionOpen()
+            global._juneReconnects = 0
+            juneAuth.printLog('success', 'June Bot connected successfully!')
             global.botState = 'connected'
             global.isBotConnected = false
             global.connectedAt = Date.now()
             try { setAuthConnectionVerified(juneDatabase._db, true) } catch (_) {}
             replayDrain.markConnectionOpen()
             global.phoneNumber = null
-            subzeroPhonePrompt.close()
+            junePhonePrompt.close()
 
             try {
                 const pairedPn = String(sock.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '')
@@ -1257,12 +1257,12 @@ function attachSubzeroConnectionHandler(sock, state) {
                     const owners = juneDatabase.getOwners()
                     if (!owners.length) {
                         juneDatabase.setOwners([pairedPn], 'auto')
-                        subzeroAuth.printLog('success', 'Owner claimed from the paired account.')
+                        juneAuth.printLog('success', 'Owner claimed from the paired account.')
                     }
                 }
             } catch (_) {}
 
-            subzeroAuth.printLog(
+            juneAuth.printLog(
                 'success',
                 'Connected to => ' +
                     (sock.user?.id || 'unknown') +
@@ -1272,15 +1272,15 @@ function attachSubzeroConnectionHandler(sock, state) {
             try {
                 await sendWelcomeMessage(sock)
             } catch (err) {
-                subzeroAuth.printLog('error', 'Failed to send connection message: ' + err.message)
+                juneAuth.printLog('error', 'Failed to send connection message: ' + err.message)
             }
         }
 
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode
             const reasonName =
-                subzeroAuth.DISCONNECT_REASONS[statusCode] || 'unknown (' + (statusCode ?? 'no code') + ')'
-            subzeroAuth.printLog(
+                juneAuth.DISCONNECT_REASONS[statusCode] || 'unknown (' + (statusCode ?? 'no code') + ')'
+            juneAuth.printLog(
                 'connection',
                 'Connection closed: ' + reasonName +
                     (lastDisconnect?.error?.message ? ' - ' + lastDisconnect.error.message : ''),
@@ -1288,23 +1288,23 @@ function attachSubzeroConnectionHandler(sock, state) {
             global.botState = 'connecting'
 
             if (statusCode === 405) {
-                subzeroAuth.invalidateWaWebVersion()
+                juneAuth.invalidateWaWebVersion()
             }
 
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut && statusCode !== 401
             if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
-                subzeroLogin.wipeSessionDir()
+                juneLogin.wipeSessionDir()
                 await delay(3000)
                 connectSocket()
                 return
             }
             if (shouldReconnect) {
-                const waitMs = subzeroAuth.nextReconnectDelay()
-                global._subzeroReconnects = (global._subzeroReconnects || 0) + 1
-                subzeroAuth.printLog(
+                const waitMs = juneAuth.nextReconnectDelay()
+                global._juneReconnects = (global._juneReconnects || 0) + 1
+                juneAuth.printLog(
                     'connection',
                     'Reconnecting in ' + Math.round(waitMs / 1000) + 's (attempt ' +
-                        global._subzeroReconnects + ')...',
+                        global._juneReconnects + ')...',
                 )
                 await delay(waitMs)
                 connectSocket()
@@ -1314,23 +1314,23 @@ function attachSubzeroConnectionHandler(sock, state) {
 }
 
 
-// ── SubZero parity: connectSocket() ─────────────────────────────────────────
+// ── June connectSocket() ─────────────────────────────────────────────────
 //
-// SubZero's socket lifecycle runs one way only: resolve the live WA Web version,
-// load multi-file auth state from ./session, build the socket with SubZero's exact
-// options, request a pairing code when unregistered, and reconnect with SubZero's
+// June's socket lifecycle runs one way only: resolve the live WA Web version,
+// load multi-file auth state from ./session, build the socket with June's exact
+// options, request a pairing code when unregistered, and reconnect with June's
 // backoff. There is no session-server snapshot, no login menu and no auth mirror.
 async function connectSocket() {
     try {
-        const waVersion = await subzeroAuth.resolveWaWebVersion()
+        const waVersion = await juneAuth.resolveWaWebVersion()
         if (Array.isArray(waVersion)) {
-            subzeroAuth.printLog('connection', 'WA Web version: ' + waVersion.join('.'))
+            juneAuth.printLog('connection', 'WA Web version: ' + waVersion.join('.'))
         }
-        subzeroAuth.ensureSessionDir()
+        juneAuth.ensureSessionDir()
         await delay(1000)
-        const { state, saveCreds } = await useMultiFileAuthState(subzeroAuth.SESSION_DIR)
+        const { state, saveCreds } = await useMultiFileAuthState(juneAuth.SESSION_DIR)
         const onCredsUpdate = async () => {
-            subzeroAuth.ensureSessionDir()
+            juneAuth.ensureSessionDir()
             await saveCreds()
         }
         const msgRetryCache = new NodeCache()
@@ -1339,8 +1339,8 @@ async function connectSocket() {
         })()
 
         const sock = makeWASocket({
-            // SubZero passes `waVersion`; Baileys 7 reads `version`. Both are supplied so
-            // the resolved live version is actually used while the shape matches SubZero.
+            // Baileys 7 reads `version`; `waVersion` is supplied alongside it so
+            // the resolved live version is actually used while the shape matches June.
             waVersion,
             version: waVersion,
             logger: pino({ level: 'silent' }),
@@ -1395,7 +1395,7 @@ async function connectSocket() {
 
         sock.ev.on('creds.update', onCredsUpdate)
 
-        // ── SubZero pairing: request a code 3 s after the socket exists ──────
+        // ── June pairing: request a code 3 s after the socket exists ──────
         const isRegistered = state.creds?.registered === true
         if (usePairingCode && !isRegistered) {
             if (isMobileApi) {
@@ -1404,8 +1404,8 @@ async function connectSocket() {
             let phoneNumber
             if (process.env.PAIRING_NUMBER) {
                 phoneNumber = process.env.PAIRING_NUMBER
-            } else if (subzeroPhonePrompt.isOpen()) {
-                phoneNumber = await askForSubzeroPhoneNumber(
+            } else if (junePhonePrompt.isOpen()) {
+                phoneNumber = await askForJunePhoneNumber(
                     chalk.bgBlack(
                         chalk.greenBright(
                             'Please type your WhatsApp number 😍\nFormat: 923001234567 (without + or spaces) : ',
@@ -1413,27 +1413,27 @@ async function connectSocket() {
                     ),
                 )
             } else {
-                phoneNumber = subzeroFallbackNumber()
-                subzeroAuth.printLog('info', 'Using default phone number: ' + phoneNumber)
+                phoneNumber = juneFallbackNumber()
+                juneAuth.printLog('info', 'Using default phone number: ' + phoneNumber)
             }
             phoneNumber = String(phoneNumber || '').replace(/[^0-9]/g, '')
             const validNumber = parsePhoneNumber
                 ? (() => { try { return parsePhoneNumber('+' + phoneNumber).valid } catch (_) { return false } })()
                 : /^[1-9]\d{7,14}$/.test(phoneNumber)
             if (!validNumber) {
-                subzeroAuth.printLog('error', 'Invalid phone number format')
-                subzeroPhonePrompt.close()
+                juneAuth.printLog('error', 'Invalid phone number format')
+                junePhonePrompt.close()
                 process.exit(1)
             }
             setTimeout(() => generatePairingCode(sock, phoneNumber), 3000)
         } else if (isRegistered) {
-            subzeroPhonePrompt.close()
+            junePhonePrompt.close()
         } else {
-            subzeroAuth.printLog('warning', 'Waiting for connection to establish...')
-            subzeroPhonePrompt.close()
+            juneAuth.printLog('warning', 'Waiting for connection to establish...')
+            junePhonePrompt.close()
         }
 
-        attachSubzeroConnectionHandler(sock, state)
+        attachJuneConnectionHandler(sock, state)
 
         const groupStatusMemberCache = { members: null, expiresAt: 0, pending: null }
         const GROUP_STATUS_MEMBER_CACHE_MS = 5 * 60 * 1000
@@ -1960,8 +1960,8 @@ async function connectSocket() {
 
         return sock
     } catch (err) {
-        subzeroAuth.printLog('error', 'Error in startSubZero: ' + err.message)
-        subzeroPhonePrompt.close()
+        juneAuth.printLog('error', 'Error in startJuneBot: ' + err.message)
+        junePhonePrompt.close()
         await delay(5000)
         connectSocket()
     }
@@ -2027,7 +2027,7 @@ async function main() {
         }
     }
 
-    // SubZero parity: no remote auth mirror participates in the connection flow.
+    // No remote auth mirror participates in the connection flow.
 
     await applyPersistedRuntimeSettings()
     if (!handler) handler = require('./handler')
@@ -2047,21 +2047,21 @@ async function main() {
     const hasValidEnvSessionID = Boolean(
         envSessionID && SESSION_ID_PREFIX_RE.test(envSessionID)
     )
-    // ── SubZero parity: prepareSession() then connectSocket() ────────────────
+    // ── June: prepareSession() then connectSocket() ───────────────────────
     //
-    // SubZero has exactly one rule here: valid local credentials win and the session
+    // June has exactly one rule here: valid local credentials win and the session
     // server is never contacted; otherwise a configured SESSION_ID is downloaded into
     // ./session/creds.json. No login menu, no fingerprints, no SQLite snapshot, no
     // remote auth mirror.
     const configuredSessionId = String(process.env.SESSION_ID || '').trim()
     log(`[ SESSION_ID ] ${configuredSessionId ? 'Configured' : '(none)'}`, 'cyan')
 
-    subzeroAuth.printLog('info', 'Starting SUBZERO MD BOT...')
+    juneAuth.printLog('info', 'Starting JUNE MD BOT...')
     await prepareSession()
     await delay(3000)
     connectSocket().catch((error) => {
-        subzeroAuth.printLog('error', 'Fatal error: ' + error.message)
-        subzeroPhonePrompt.close()
+        juneAuth.printLog('error', 'Fatal error: ' + error.message)
+        junePhonePrompt.close()
         process.exit(1)
     })
 
@@ -2268,13 +2268,13 @@ function startKeepAliveServer() {
     app.get('/health/details', async (req, res) => {
         try {
             const databaseHealth = juneDatabase.getDatabaseHealth();
-            // SubZero parity: auth is multi-file in ./session, so report that state
+            // Auth is multi-file in ./session, so report that state
             // instead of the (now unused) SQLite auth store.
-            const _credsFile = path.join(subzeroAuth.SESSION_DIR, 'creds.json');
+            const _credsFile = path.join(juneAuth.SESSION_DIR, 'creds.json');
             let _fileCreds = null;
             try { _fileCreds = JSON.parse(fs.readFileSync(_credsFile, 'utf8')); } catch (_) {}
             const _keyFiles = (() => {
-                try { return fs.readdirSync(subzeroAuth.SESSION_DIR).filter(f => f !== 'creds.json' && f.endsWith('.json')); }
+                try { return fs.readdirSync(juneAuth.SESSION_DIR).filter(f => f !== 'creds.json' && f.endsWith('.json')); }
                 catch (_) { return []; }
             })();
             const authStats = {

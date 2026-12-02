@@ -2,7 +2,7 @@
   "name": "junex-ci-build",
   "version": "3.1.0",
   "private": true,
-  "description": "Build manifest for the .wdp runtime. WhatsApp authentication and the connection flow mirror SubZero (favourite111/Sub-): multi-file auth state in ./session, pairing code, QR, and SubZero's reconnect policy.",
+  "description": "Build manifest for the .wdp runtime (June-X Ultra). WhatsApp authentication uses multi-file auth state in ./session with pairing-code and QR login and an exponential reconnect policy.",
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"

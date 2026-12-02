@@ -1,11 +1,10 @@
 /**
  * clearchat — Clear/delete the current chat.
  *
- * Ported from SubZero (favourite111/Sub-, command/clearchat.js) so the behaviour is
- * the same: clear the chat in your own app state, keeping the history on
- * WhatsApp's servers for the other participants.
+ * Clears the chat in your own app state, keeping the history on WhatsApp's
+ * servers for the other participants.
  *
- * Permission model is SubZero's, deliberately NOT `ownerOnly`:
+ * Permission model is deliberate, NOT `ownerOnly`:
  *   group  -> group admin OR bot owner/sudo
  *   DM     -> bot owner (or a fromMe message)
  * `.wdp`'s dispatcher would reject a plain admin on an `ownerOnly` command, so the
@@ -51,7 +50,7 @@ module.exports = {
         // The fork validates the key and the timestamp before building the patch:
         //   * key.remoteJid is required ("Incomplete key")
         //   * messageTimestamp must be present and numeric ("Missing timestamp")
-        // SubZero passes msg.key verbatim, which can miss remoteJid. Fill it in.
+        // msg.key can arrive without remoteJid; the fork requires it. Fill it in.
         const key = {
             ...msg.key,
             remoteJid: msg.key?.remoteJid || chatId,

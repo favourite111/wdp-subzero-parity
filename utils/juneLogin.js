@@ -1,20 +1,18 @@
-// SubZero-parity login helpers for .wdp (June-X Ultra).
+// June login helpers for .wdp (June-X Ultra).
 //
-// Reproduces SubZero's pairing-code and QR behaviour exactly:
-//   * phone number is collected from PAIRING_NUMBER -> env -> TTY prompt -> owner fallback
-//   * digits are stripped, then validated before any request is made
-//   * the code is requested 3 s after the socket is created
-//   * the code is formatted XXXX-XXXX and printed with SubZero's console styling
-//   * QR is opt-in via --qr-code and rendered with the same qrcode options
-//
-// Source of truth: SubZero @ main (4e3bf48) — index.js lines 40, 110-140, 487-558, 560-575
+// Pairing-code and QR login behaviour:
+//   * the number is collected from PAIRING_NUMBER, then a TTY prompt, then the
+//     owner/fallback number, and validated before use
+//   * the pairing code is formatted XXXX-XXXX and printed with the June console styling
+//   * the QR branch renders to the terminal for each distinct ref
+//   * the session janitor wipes stale app-state-sync-key files
 
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { printLog, delay } = require('./subzeroAuth');
+const { printLog, delay } = require('./juneAuth');
 
 function makeChalkFallback() {
     const passthrough = (...args) => args.join(' ');
@@ -35,7 +33,7 @@ try {
     chalk = makeChalkFallback();
 }
 
-// awesome-phonenumber is what SubZero validates with. Keep the require optional so a
+// awesome-phonenumber is the preferred validator. Keep the require optional so a
 // loader image without it still boots, but prefer it whenever it is present.
 let parsePhoneNumber = null;
 try {
@@ -45,7 +43,7 @@ try {
 }
 
 /**
- * SubZero: `phoneNumber.replace(/[^0-9]/g, "")` followed by `parsePhoneNumber("+"+n).valid`.
+ * June: `phoneNumber.replace(/[^0-9]/g, "")` followed by `parsePhoneNumber("+"+n).valid`.
  * Falls back to an E.164 shape check (8-15 digits, non-zero country code) when the
  * awesome-phonenumber package is not installed in the runtime image.
  */
@@ -62,7 +60,7 @@ function isValidPhoneNumber(digits) {
 }
 
 /**
- * SubZero phone-number sources, in order:
+ * June phone-number sources, in order:
  *   1. config.pairingNumber   (settings.js / PAIRING_NUMBER)
  *   2. process.env.PAIRING_NUMBER
  *   3. readline prompt (only when stdin is a TTY and no pairingNumber is set)
@@ -93,7 +91,7 @@ async function resolvePhoneNumber(cfg, askForPhoneNumber) {
 }
 
 /**
- * SubZero generatePairingCode(): request, format, print.
+ * June generatePairingCode(): request, format, print.
  * @returns {Promise<boolean>} true when a code was produced
  */
 async function requestAndPrintPairingCode(sock, phoneNumber) {
@@ -114,7 +112,7 @@ async function requestAndPrintPairingCode(sock, phoneNumber) {
 }
 
 /**
- * SubZero QR branch: `qrcode.toString(qr, { type: 'terminal', small: true })`
+ * June QR branch: `qrcode.toString(qr, { type: 'terminal', small: true })`
  * called for every distinct `qr` when pairing mode is disabled.
  */
 async function renderQr(qr, lastQr) {
@@ -135,8 +133,8 @@ async function renderQr(qr, lastQr) {
 
 /**
  * Removes every file in the session directory except creds.json and
- * app-state-sync-key-* — identical to SubZero's 180 s janitor pass.
- * Also used right before a pairing retry, where SubZero does the same.
+ * app-state-sync-key-* — identical to June's 180 s janitor pass.
+ * Also used right before a pairing retry, where June does the same.
  */
 function sweepSessionKeepCore() {
     const dir = path.join(process.cwd(), 'session');
@@ -157,7 +155,7 @@ function sweepSessionKeepCore() {
 }
 
 /**
- * SubZero calls `rmSync("./session", {recursive:true, force:true})` between
+ * June calls `rmSync("./session", {recursive:true, force:true})` between
  * pairing attempts. Same path, same flags.
  */
 function wipeSessionDir() {
@@ -170,7 +168,7 @@ function wipeSessionDir() {
 }
 
 /**
- * Builds SubZero's readline surface:
+ * Builds June's readline surface:
  *   rl is only created when stdin is a TTY and no PAIRING_NUMBER is configured.
  */
 function createPhonePrompt(pairingNumber) {

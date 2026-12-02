@@ -1,21 +1,17 @@
-// SubZero-parity authentication layer for .wdp (June-X Ultra).
+// June authentication layer for .wdp (June-X Ultra).
 //
-// This module reproduces SubZero's (favourite111/Sub-) WhatsApp authentication and
-// login flow verbatim, so the .wdp runtime behaves identically during boot, session
-// restore, pairing-code login, QR login and disconnect handling.
+// Owns WhatsApp authentication end to end: session directory resolution, session
+// validation and restore, WA Web version resolution, the console formatter and the
+// reconnect backoff shared by every connection attempt.
 //
-// Source of truth: SubZero @ main (4e3bf48) — index.js + utils/session.js + utils/print.js
-//
-// Deliberate parity notes
-// -----------------------
+// Design notes
+// ------------
 //  * Session directory is "<cwd>/session" for every consumer (downloader, validator,
-//    useMultiFileAuthState). SubZero mixes process.cwd() and __dirname; that only
-//    agrees when the process is launched from its own folder, so it is standardised
-//    here to keep one directory.
-//  * `waVersion` is SubZero's config key, but Baileys 7 reads `version`. Both are set
-//    (see index.js) so the resolver is live AND the config shape matches SubZero.
-//  * Everything else — messages, codes, emoji, ordering, delays, retry counts and the
-//    exact disconnect table — is copied unchanged.
+//    useMultiFileAuthState). One directory, one source of truth.
+//  * Baileys 7 reads `version`; a `waVersion` key is also set (see index.js) so the
+//    resolved live version is honoured without breaking the config shape.
+//  * Delays, retry counts and the disconnect table below are the fixed values this
+//    runtime ships with.
 
 'use strict';
 
@@ -38,7 +34,7 @@ function makeChalkFallback() {
 let chalk;
 try {
     // chalk v5+ is ESM-only, so require() returns the namespace and the callable
-    // instance lives on .default — the same resolution SubZero uses.
+    // instance lives on .default.
     const imported = require('chalk');
     chalk = imported?.default ?? imported;
 } catch (_) {
@@ -46,7 +42,7 @@ try {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Console formatting — identical to SubZero utils/print.js printLog()
+// Console formatting — printLog()
 // ─────────────────────────────────────────────────────────────────────────────
 
 const TIME_ZONE = process.env.TIMEZONE || 'Africa/Harare';
@@ -97,7 +93,7 @@ function ensureSessionDir() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Session-server downloader — SubZero utils/session.js
+// Session-server downloader
 // ─────────────────────────────────────────────────────────────────────────────
 
 // JUNE-X~ handles from the session server.
@@ -238,7 +234,7 @@ async function downloadSession(sessionId) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Session validation — SubZero validateSession()
+// Session validation
 // ─────────────────────────────────────────────────────────────────────────────
 
 function validateSession() {
@@ -278,7 +274,7 @@ function validateSession() {
 }
 
 /**
- * SubZero prepareSession().
+ * June prepareSession().
  *
  * Local credentials always win: the session server is only contacted when no valid
  * local session exists AND a SESSION_ID is configured.
@@ -313,7 +309,7 @@ async function prepareSession(sessionId) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// WhatsApp Web version — SubZero resolveWaWebVersion()
+// WhatsApp Web version resolution
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Baileys pins a WA Web version at publish time. Once that pin ages out, WhatsApp
