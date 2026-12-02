@@ -129,16 +129,7 @@ const chatTheme = {
 
         if (!first || first === 'list' || first === 'help') return reply(usageText());
 
-        const { proto, generateMessageID } = require('@whiskeysockets/baileys');
-
-        if (typeof sock.relayMessage !== 'function') {
-            return reply(
-                '⚠️ *This socket cannot relay messages directly.*\n\n' +
-                    '`.chattheme` needs `sock.relayMessage`, which a protocol message\n' +
-                    'requires. The sendMessage path throws "Invalid media type" for\n' +
-                    'message types the SDK does not generate content for.',
-            );
-        }
+        const { proto } = require('@whiskeysockets/baileys');
 
         if (!themeSupport(sock, proto)) {
             return reply(
@@ -207,13 +198,7 @@ const chatTheme = {
         }
 
         try {
-            // sendMessage() cannot carry this. generateWAMessageContent has a
-            // long if/else chain of recognized content shapes and NO branch for
-            // a bare `protocolMessage` key, so it falls through to
-            // prepareWAMessageMedia, finds no media key, and throws
-            // Boom('Invalid media type'). relayMessage takes the finished
-            // proto.IMessage directly and skips content generation entirely.
-            await sock.relayMessage(chatId, content, { messageId: generateMessageID() });
+            await sock.sendMessage(chatId, content);
 
             return reply(
                 `🎨 *Theme set to ${label}.*\n\n` +
