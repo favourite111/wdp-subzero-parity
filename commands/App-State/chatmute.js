@@ -9,10 +9,27 @@
  *
  * Reusing the names would have silently replaced a working admin command.
  *
- * The mute value is a DURATION IN MILLISECONDS, not an absolute timestamp —
- * `mute: 8*60*60*1000` mutes for eight hours. `mute: null` unmutes. The docs and
- * older examples disagree on this (`Date.now() + ...` appears in one place), so
- * this file always sends the plain duration.
+ * WHAT THE PAYLOAD ACTUALLY IS
+ *
+ * Baileys does not convert anything here. From src/Utils/chat-utils.ts:
+ *
+ *     if ('mute' in mod) {
+ *         syncAction: { muteAction: {
+ *             muted: !!mod.mute,
+ *             muteEndTimestamp: mod.mute || undefined
+ *         }}
+ *     }
+ *
+ * `mod.mute` is used DIRECTLY as `muteEndTimestamp`, which WhatsApp reads as an
+ * ABSOLUTE epoch-milliseconds timestamp. It is not a duration.
+ *
+ * The public docs say "mute durations are expressed in milliseconds" and show
+ * `{ mute: 8 * 60 * 60 * 1000 }`. That is wrong for this implementation: it sets
+ * muteEndTimestamp to 28800000, i.e. 1 January 1970 08:00 UTC, a moment long in
+ * the past, so the chat unmutes the instant it is muted.
+ *
+ * older examples that pass `Date.now() + 8*60*60*1000` are the correct shape.
+ * This file sends an absolute timestamp and nothing else.
  */
 
 const { applyChatPatch, explain } = require('../../utils/appState/chatPatch');
@@ -27,6 +44,10 @@ const DURATIONS = {
 
 const DEFAULT_KEY = '8h';
 
+/**
+ * Returns the absolute epoch-ms timestamp to mute until.
+ * WhatsApp convention: -1 (or 0) means "muted forever".
+ */
 function resolveDuration(args) {
     const raw = String((Array.isArray(args) ? args[0] : args) || '').trim().toLowerCase();
     if (!raw) return { key: DEFAULT_KEY, ...DURATIONS[DEFAULT_KEY] };
@@ -39,6 +60,11 @@ function resolveDuration(args) {
         return { key: String(hours) + 'h', ms, label: `${hours} hour${hours === 1 ? '' : 's'}` };
     }
     return null;
+}
+
+/** Convert an offset (ms from now) into the absolute timestamp WhatsApp wants. */
+function muteUntil(offsetMs) {
+    return Date.now() + offsetMs;
 }
 
 function usageText(prefix) {
@@ -70,12 +96,14 @@ const chatMute = {
         if (!duration) return reply('❌ Unknown duration.\n\n' + usageText());
 
         try {
-            // No lastMessages: mute is pure chat metadata.
-            const result = await applyChatPatch(sock, chatId, { mute: duration.ms });
+            // Absolute epoch-ms, NOT the duration. See the header.
+            const result = await applyChatPatch(sock, chatId, { mute: muteUntil(duration.ms) });
             if (!result.ok) return reply(explain(result.reason));
 
+            const until = new Date(muteUntil(duration.ms));
             return reply(
                 `🔕 *Chat muted for ${duration.label}.*\n\n` +
+                    `_Until ${until.toISOString().replace('T', ' ').slice(0, 16)} UTC._\n` +
                     '_Notifications for this chat are off on your account only._',
             );
         } catch (err) {

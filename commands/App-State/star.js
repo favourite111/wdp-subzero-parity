@@ -7,10 +7,15 @@
  * The `messages` entries are message keys, not full stored messages, and the
  * shape is `{ id, fromMe }` — the message id and its direction.
  *
- * `participant` is forwarded when known. Some forks (see the app-state index
- * fixes in Baileys) build the app-state index segment from it, and for an
- * incoming group message a missing participant makes the phone silently drop the
- * mutation — the star appears to succeed and never shows up.
+ * ONE STAR PER CALL. Baileys reads only the first entry:
+ *
+ *     } else if ('star' in mod) {
+ *         const key = mod.star.messages[0]!        // <-- messages[0], nothing else
+ *         index: ['star', jid, key.id, ...]
+ *
+ * So a batch of N keys stars exactly one message. Sending five and reporting
+ * five was wrong. This file therefore issues one chatModify per message and
+ * reports how many actually succeeded.
  */
 
 const { applyChatPatch, explain } = require('../../utils/appState/chatPatch');
@@ -103,16 +108,35 @@ function makeStarCommand(shouldStar) {
                     );
                 }
 
-                const result = await applyChatPatch(sock, chatId, {
-                    star: { messages, star: shouldStar },
-                });
-                if (!result.ok) return reply(explain(result.reason));
+                // One patch per message: chatModificationToAppPatch only reads
+                // messages[0], so batching in a single call does nothing.
+                let done = 0;
+                let firstFailure = null;
+                for (const entry of messages) {
+                    try {
+                        const result = await applyChatPatch(sock, chatId, {
+                            star: { messages: [entry], star: shouldStar },
+                        });
+                        if (result.ok) done += 1;
+                        else if (!firstFailure) firstFailure = result.reason;
+                    } catch (err) {
+                        if (!firstFailure) firstFailure = err?.message || 'unknown error';
+                    }
+                }
 
-                const count = messages.length;
+                if (!done) {
+                    return reply(explain(firstFailure || 'unknown reason'));
+                }
+
+                const partial =
+                    done < messages.length
+                        ? `\n\n_${messages.length - done} of ${messages.length} failed${firstFailure ? ': ' + firstFailure : ''}_`
+                        : '';
+
                 return reply(
                     shouldStar
-                        ? `⭐ *${count} message${count === 1 ? '' : 's'} ${verb}.*\n\n_Visible only to you._`
-                        : `☆ *${count} message${count === 1 ? '' : 's'} ${verb}.*`,
+                        ? `⭐ *${done} message${done === 1 ? '' : 's'} ${verb}.*\n\n_Visible only to you._${partial}`
+                        : `☆ *${done} message${done === 1 ? '' : 's'} ${verb}.*${partial}`,
                 );
             } catch (err) {
                 return reply(
