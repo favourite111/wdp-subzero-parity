@@ -124,10 +124,62 @@ function usageText() {
     );
 }
 
+/**
+ * ── Why the pre-flight check exists ────────────────────────────────────────
+ *
+ * junexbaileys 1.4.7 sets APP_STATE_UNSYNCED_ALLOWED = true. When a collection
+ * has no locally synced version it does NOT refuse the write — it warns and
+ * sends anyway:
+ *
+ *     logger.warn('...sending patch anyway (MACs computed over an empty LT-hash)')
+ *     ... version: (state.version - 1).toString()      // 0 - 1 = "-1"
+ *
+ * A patch built on an empty LT hash with version "-1" is malformed app state.
+ * On 2026-12-03 that got the linked device unlinked ("loggedOut (session
+ * unlinked) / Stream Errored (conflict)") immediately after `.favchat`.
+ *
+ * `regular_high` is shared with pin / archive / mute, so a bad write there can
+ * take the whole account's device registration with it. This refuses to write
+ * unless the collection already has a real local version.
+ */
+async function collectionIsSynced(sock) {
+    try {
+        const keys = sock?.authState?.keys;
+        if (!keys || typeof keys.get !== 'function') {
+            return { ok: false, reason: 'cannot read the local app-state version' };
+        }
+        const result = await keys.get('app-state-sync-version', ['regular_high']);
+        const state = result?.['regular_high'];
+        const version = Number(state?.version);
+        if (!Number.isFinite(version) || version < 1) {
+            return {
+                ok: false,
+                reason:
+                    'regular_high has no synced version, so a write would go out with version "-1" ' +
+                    'and could unlink this device',
+            };
+        }
+        return { ok: true, version };
+    } catch (err) {
+        return { ok: false, reason: err?.message || 'version check failed' };
+    }
+}
+
 /** Shared sender. */
 async function sendFavouriteList(sock, nextList, reply) {
     try {
         const { proto } = require('@whiskeysockets/baileys');
+
+        const sync = await collectionIsSynced(sock);
+        if (!sync.ok) {
+            return reply(
+                '🛑 *Refusing to write.*\n\n' +
+                    `_${sync.reason}_\n\n` +
+                    '*This is deliberate.* A patch on an unsynced collection unlinked a\n' +
+                    'device on 2026-12-03. Let the bot finish syncing (reconnect, then\n' +
+                    'give it a minute) and try again.',
+            );
+        }
         if (!hasFavoritesAction(proto)) {
             return reply(
                 '⚠️ *This build has no `FavoritesAction`.*\n\n' +
