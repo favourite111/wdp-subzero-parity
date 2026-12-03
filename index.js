@@ -481,6 +481,10 @@ function getStartupToggleState() {
         antideleteStatus,
         autoReact,
         antiDelete: antideleteMode !== 'off',
+        autoRead: (() => {
+            const mode = db.getBotSetting?.('autoReadMode');
+            return Boolean(mode) && String(mode).toLowerCase() !== 'off';
+        })(),
         // AutoBio state is namespaced by bot number, which is not known at
         // report time, so read the key that holds the most recent state.
         autoBio: (() => {
@@ -561,7 +565,7 @@ function printStartupReport(data = {}) {
         startupTogglePair('Record+Type', data.toggles?.autoRecordType, 'Auto-Save', data.toggles?.autoDownload),
         startupTogglePair('Auto-React', data.toggles?.autoReact, 'Always-On', data.toggles?.alwaysOnline),
         startupTogglePair('Anti-Delete', data.toggles?.antiDelete, 'Anti-Status', data.toggles?.antideleteStatus),
-        startupTogglePair('Auto-Bio', data.toggles?.autoBio, 'Status View', data.toggles?.autoStatusView),
+        startupTogglePair('Auto-Bio', data.toggles?.autoBio, 'Auto-Read', data.toggles?.autoRead),
         startupSeparator(),
         startupHeading('RUNTIME PROTECTION'),
         startupRow('Disk manager', data.diskManagerLabel || 'active', data.diskManagerStatus || 'active'),
