@@ -1670,7 +1670,12 @@ async function connectSocket() {
                     pino({ level: 'fatal' }).child({ level: 'fatal' }),
                 ),
             },
-            markOnlineOnConnect: !stealthEnabled,
+            // TEST BUILD — the phone must buzz while the bot stays linked.
+            // WhatsApp holds back push notifications to the phone while any
+            // linked device reports available, so never report available.
+            // The paired library build stops the other half of the leak
+            // (a bare <presence/> on partial creds.update).
+            markOnlineOnConnect: false,
             generateHighQualityLinkPreview: true,
             syncFullHistory: false,
             getMessage: async (key) => {
