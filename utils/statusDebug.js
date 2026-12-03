@@ -25,6 +25,34 @@ const MAX_IDS = 8
 
 const BARE = value => String(value || '').split(':')[0].split('@')[0]
 
+/**
+ * Describe the paired account, so a react that never fires can be tied to the
+ * account type instead of guessed at.
+ *
+ * There is a persistent rumour that a WhatsApp Business account does not get
+ * status reactions out. Nothing in the protocol says that, and the bot takes
+ * exactly the same path either way — but the two accounts do differ in what
+ * the server sends, and that difference is what a log has to show.
+ *
+ * Records what is available on the socket and flags Business signals when the
+ * server exposes them. Missing data is reported as unknown, never assumed.
+ */
+const account = (sock, extra = {}) => {
+  if (!ENABLED) return null
+  const user = sock?.user || {}
+  const raw = String(user.id || '')
+  const isBusiness = Boolean(user.verifiedName && user.verifiedName !== user.name)
+  const info = {
+    jid: shortJid(raw) || 'unknown',
+    device: raw.includes(':') ? raw.split(':')[1].split('@')[0] : 'none',
+    platform: extra.platform || user.platform || 'unknown',
+    name: user.name || null,
+    verifiedName: user.verifiedName || null
+  }
+  line(`ACCOUNT type=${isBusiness ? 'business?' : 'unknown'} platform=${info.platform} device=${info.device} name=${info.name ?? 'n/a'} verifiedName=${info.verifiedName ?? 'n/a'}`)
+  return info
+}
+
 const shortJid = value => {
 	if (!value || value === '-') return '-'
 	const raw = String(value)
@@ -154,6 +182,38 @@ const trace = (stage, msg, extra = {}) => {
 }
 
 /** A decision the automation took (or refused to take). */
+/**
+ * Record the exact payload a reaction is sent with, and what came back.
+ *
+ * A react that "does nothing" has three distinct causes and they look
+ * identical from the outside: the send threw, the send resolved but the
+ * server dropped it, or it was never attempted. Printing the payload and the
+ * resolved message id separates them.
+ */
+const reactSend = (phase, job, result, error) => {
+  if (!ENABLED) return null
+  const key = job?.reactKey || {}
+  const audience = Array.isArray(job?.statusJidList) ? job.statusJidList : []
+  const detail = [
+    `emoji=${job?.emoji ?? 'none'}`,
+    `targetId=${key.id ?? 'none'}`,
+    `targetParticipant=${shortJid(key.participant) || 'none'}`,
+    `remoteJid=${key.remoteJid ?? 'none'}`,
+    `fromMe=${key.fromMe ?? 'n/a'}`,
+    `audience=${audience.length}`,
+    `audienceKinds=${audience.map(j => String(j).split('@')[1] || '?').join(',') || 'none'}`
+  ].join(' ')
+  if (phase === 'sent') {
+    const sentId = result?.key?.id || 'none'
+    line(`REACT SEND-OK ${detail} serverId=${sentId}`)
+  } else if (phase === 'throw') {
+    line(`REACT SEND-THROW ${detail} error=${error?.message || error} code=${error?.data || error?.output?.statusCode || 'n/a'}`)
+  } else {
+    line(`REACT ${phase.toUpperCase()} ${detail}`)
+  }
+  return { detail }
+}
+
 const decision = (what, verdict, reason, detail) => {
 	if (!ENABLED) return
 	const parts = [`decision=${what}`, `verdict=${verdict}`]
@@ -227,6 +287,8 @@ module.exports = {
 	enabled,
 	trace,
 	decision,
+	reactSend,
+	account,
 	batch,
 	settings,
 	armed,

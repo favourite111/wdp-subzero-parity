@@ -1432,6 +1432,9 @@ function attachJuneConnectionHandler(sock, state) {
             junePhonePrompt.close()
 
             try {
+                require('./utils/statusDebug').account(sock)
+            } catch (_) {}
+            try {
                 const pairedPn = String(sock.user?.id || '').split(':')[0].split('@')[0].replace(/\D/g, '')
                 juneDatabase.setRuntimeOwnerName(sock.user?.name || sock.user?.verifiedName || '')
                 if (pairedPn) {
@@ -1922,12 +1925,14 @@ async function connectSocket() {
                             try {
                                 statusDebug.decision('react', 'sending', null, `emoji=${emoji} id=${reactKey?.id} to=${statusDebug.shortJid(reactKey?.participant)} audience=${(statusJidList || []).length}`)
                             } catch (_) {}
-                            await activeSock.sendMessage('status@broadcast', {
+                            const sent = await activeSock.sendMessage('status@broadcast', {
                                 react: { text: emoji, key: reactKey }
                             }, { statusJidList })
+                            try { statusDebug.reactSend('sent', { emoji, reactKey, statusJidList }, sent, null) } catch (_) {}
                             try { statusDebug.decision('react', 'sent', null, `id=${reactKey?.id}`) } catch (_) {}
                         } catch (e) {
                             log(`[ STATUS ] Auto-react FAILED for ${reactKey?.id || '?'}: ${e.message}`, 'red')
+                            try { statusDebug.reactSend('throw', { emoji, reactKey, statusJidList }, null, e) } catch (_) {}
                             try { statusDebug.decision('react', 'failed', 'send-error', e.message) } catch (_) {}
                         }
                         await new Promise(r => setTimeout(r, 2500 + Math.floor(Math.random() * 1500)))
