@@ -1588,6 +1588,29 @@ async function connectSocket() {
         sock.botContacts = new Map()
         global.currentSock = sock
 
+        // Anti-delete / anti-edit / anti-call listeners.
+        //
+        // handler.js builds a single `messages.update` listener that routes
+        // REVOKE -> antidelete.handleDelete and MESSAGE_EDIT -> antiedit, plus a
+        // `call` listener. It was exported but never invoked from anywhere, so
+        // none of those three ever fired: `.antidelete on` replied success and
+        // deleted messages were never recovered.
+        //
+        // Wired here, immediately after the socket exists and before any
+        // connection is awaited, so the listeners are attached for the whole
+        // session. `handler` is required above; this is the only socket
+        // creation site, so it cannot double-register.
+        try {
+            if (typeof handler.initializeAntiCall === 'function') {
+                handler.initializeAntiCall(sock)
+                log('[ ANTI ] anti-delete / anti-edit / anti-call listeners attached', 'green')
+            } else {
+                log('[ ANTI ] initializeAntiCall missing from handler.js — anti features are OFF', 'yellow')
+            }
+        } catch (error) {
+            log(`[ ANTI ] failed to attach anti listeners: ${error.message}`, 'red')
+        }
+
         const cacheContacts = (updates) => {
             for (const contact of Array.isArray(updates) ? updates : [updates]) {
                 if (!contact || typeof contact !== 'object') continue
