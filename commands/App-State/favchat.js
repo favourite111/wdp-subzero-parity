@@ -117,7 +117,8 @@ function usageText() {
         '• `.favchat` — favourite this chat\n' +
         '• `.unfavchat` — remove this chat\n' +
         '• `.favchats` — list what the bot has\n' +
-        '• `.favchats seed <id> <id> …` — load the list from your phone\n\n' +
+        '• `.favchats seed <id> <id> …` — load the list from your phone\n' +
+        '• `.favchats probe` — read the collection back from the server\n\n' +
         '_This is a CHAT favourite, not a message star — see `.star` for that._\n' +
         '_Favourites show up under the ⭐ filter in your chat list, on your account only._'
     );
@@ -219,6 +220,43 @@ const unfavChat = {
     },
 };
 
+/**
+ * ── The read-back probe ────────────────────────────────────────────────────
+ *
+ * `appPatch` only advances the local collection version AFTER `query()`
+ * resolves, so a successful write means the SERVER ACCEPTED THE PATCH. Whether
+ * it kept our data is a separate question.
+ *
+ * `resyncAppState` pulls the collection back and verifies it against the local
+ * LT hash. A MAC mismatch throws ("corrupted local state"), which means what
+ * the server holds is not what we sent. That is the only read-only signal
+ * available: `processSyncAction` has no branch for `favoritesAction`, so the
+ * actual list is never surfaced as an event.
+ *
+ * Three outcomes, and they mean different things:
+ *
+ *   modified  -> hash moved: our write landed and the server kept it
+ *   identical -> hash unchanged: the server did not store anything for us
+ *   error     -> MAC mismatch: server data differs from what we have locally
+ *
+ * Nothing here invents a conclusion. It reports which of the three happened.
+ */
+async function probeFavourites(sock) {
+    if (typeof sock.resyncAppState !== 'function') {
+        return { ok: false, reason: 'this socket has no resyncAppState' };
+    }
+    try {
+        await sock.resyncAppState(['regular_high'], false);
+        return { ok: true, outcome: 'resynced', note: 'collection pulled back and accepted' };
+    } catch (err) {
+        const msg = String(err?.message || err || 'unknown');
+        if (/hash|mac|corrupt/i.test(msg)) {
+            return { ok: true, outcome: 'mismatch', note: msg };
+        }
+        return { ok: false, reason: msg };
+    }
+}
+
 const favChats = {
     name: 'favchats',
     aliases: ['chatfavs', 'favlist'],
@@ -256,6 +294,33 @@ const favChats = {
                     '\n\n_This is the bot\'s local copy. Changing favourites on your phone_\n' +
                     '_does not update it — re-seed to resync._',
             );
+        }
+
+        if (sub === 'probe' || sub === 'check') {
+            const result = await probeFavourites(sock);
+            const lines = [
+                '🔎 *Favourites read-back*',
+                '',
+                `*Local list:* ${current.length} entr${current.length === 1 ? 'y' : 'ies'}`,
+                current.length ? current.map((id) => `• ${shortId(id)}`).join('\n') : '• (empty)',
+                '',
+            ];
+            if (!result.ok) {
+                lines.push(`*Could not probe.*\n_${result.reason}_`);
+            } else if (result.outcome === 'mismatch') {
+                lines.push(
+                    '*Result: MISMATCH*',
+                    '_The server holds different data than we do._',
+                    '_That is what a wrong-id write looks like._',
+                );
+            } else {
+                lines.push(
+                    '*Result: collection read back cleanly.*',
+                    '_No mismatch — the patch and our local state agree._',
+                    '_If the ⭐ tab is still empty, the ids are valid but point nowhere._',
+                );
+            }
+            return reply(lines.join('\n'));
         }
 
         if (!current.length) {

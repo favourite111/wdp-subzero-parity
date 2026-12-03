@@ -1603,7 +1603,6 @@ async function connectSocket() {
         try {
             if (typeof handler.initializeAntiCall === 'function') {
                 handler.initializeAntiCall(sock)
-                log('[ ANTI ] anti-delete / anti-edit / anti-call listeners attached', 'green')
             } else {
                 log('[ ANTI ] initializeAntiCall missing from handler.js — anti features are OFF', 'yellow')
             }
