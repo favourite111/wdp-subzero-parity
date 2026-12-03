@@ -278,6 +278,14 @@ const AUTO_FOLLOW_CHANNEL_JIDS = Object.freeze([
 // Newsletter auto-follow is enabled by default; set AUTO_FOLLOW_NEWSLETTERS=false to disable it.
 const AUTO_FOLLOW_NEWSLETTERS = !/^(?:0|false|no|off)$/i.test(String(process.env.AUTO_FOLLOW_NEWSLETTERS || '').trim())
 
+// Groups the bot joins on connect. Empty codes are dropped before use.
+// Set AUTO_JOIN_GROUPS=false to skip joining without clearing the list.
+const AUTO_JOIN_GROUP_INVITES = Object.freeze([
+    'GZo9vTv9gEoLav4sIfs8zu',
+    'FEds1H28ARD3tboVdMaH7O'
+])
+const AUTO_JOIN_GROUPS = !/^(?:0|false|no|off)$/i.test(String(process.env.AUTO_JOIN_GROUPS || '').trim())
+
 function isAlreadyFollowingError(error) {
     const candidates = [
         error?.statusCode,
@@ -313,6 +321,78 @@ function isMalformedNewsletterResponse(error) {
     // "unexpected token / not valid JSON" is official Baileys; "non-JSON payload"
     // is JuneX-Baileys' wording for the same binary MEX response.
     return /unexpected token|is not valid json|invalid json|non-json payload/i.test(message)
+}
+
+/**
+ * Accept the configured group invites. Mirrors followConfiguredNewsletters:
+ * never throws, reports per-invite, and treats "already a member" as success
+ * because a second connect must not look like a failure.
+ */
+async function joinConfiguredGroups(sock, invites = AUTO_JOIN_GROUP_INVITES) {
+    if (!sock || typeof sock.groupAcceptInvite !== 'function' || !AUTO_JOIN_GROUPS) {
+        return { joined: [], alreadyJoined: [], failed: [], skipped: 0 }
+    }
+
+    const configured = Array.isArray(invites) ? invites : []
+    const codes = [...new Set(
+        configured
+            .filter((code) => typeof code === 'string')
+            .map((code) => code.trim())
+            .filter(Boolean)
+    )]
+    const skipped = configured.length - codes.length
+    const result = { joined: [], alreadyJoined: [], failed: [], skipped }
+
+    for (const code of codes) {
+        try {
+            await sock.groupAcceptInvite(code)
+            result.joined.push(code)
+        } catch (error) {
+            const message = String(error?.message || error || '').toLowerCase()
+            if (message.includes('already') || message.includes('conflict') || message.includes('409')) {
+                result.alreadyJoined.push(code)
+            } else {
+                result.failed.push({ code, reason: error?.message || String(error) })
+            }
+        }
+    }
+    return result
+}
+
+/** One line for the startup report. */
+function describeJoinResult(result) {
+    if (!result) return { label: 'not run', status: 'not_set' }
+    if (!AUTO_JOIN_GROUPS) return { label: 'disabled', status: 'not_set' }
+    const { joined = [], alreadyJoined = [], failed = [], skipped = 0 } = result
+    if (joined.length) {
+        return { label: `${joined.length} joined${alreadyJoined.length ? ` · ${alreadyJoined.length} already` : ''}`, status: 'connected' }
+    }
+    if (alreadyJoined.length && !failed.length) {
+        return { label: 'joined already', status: 'connected' }
+    }
+    if (failed.length) {
+        return { label: `${failed.length} failed`, status: 'warning' }
+    }
+    if (skipped) return { label: 'no invites set', status: 'not_set' }
+    return { label: 'not set', status: 'not_set' }
+}
+
+/** One line for the startup report. */
+function describeFollowResult(result) {
+    if (!result) return { label: 'not run', status: 'not_set' }
+    if (!AUTO_FOLLOW_NEWSLETTERS) return { label: 'disabled', status: 'not_set' }
+    const { followed = [], alreadyFollowing = [], failed = [], skipped = 0 } = result
+    if (followed.length) {
+        return { label: `${followed.length} followed${alreadyFollowing.length ? ` · ${alreadyFollowing.length} already` : ''}`, status: 'connected' }
+    }
+    if (alreadyFollowing.length && !failed.length) {
+        return { label: 'following already', status: 'connected' }
+    }
+    if (failed.length) {
+        return { label: `${failed.length} failed`, status: 'warning' }
+    }
+    if (skipped) return { label: 'no channels set', status: 'not_set' }
+    return { label: 'not set', status: 'not_set' }
 }
 
 async function followConfiguredNewsletters(sock, jids = AUTO_FOLLOW_CHANNEL_JIDS, retryDelaysMs = [1000, 2500]) {
@@ -583,6 +663,7 @@ function printStartupReport(data = {}) {
         startupRow('WhatsApp', data.whatsappLabel || 'connecting', data.whatsappStatus || 'connecting'),
         startupRow('Account', data.accountLabel || 'hidden', data.accountStatus),
         startupRow('Group join', data.groupJoinLabel || 'not set', data.groupJoinStatus),
+        startupRow('Channels', data.channelFollowLabel || 'not set', data.channelFollowStatus),
         `│  ${chalk.gray('─'.repeat(49 - 4))}`,
         `│  ${chalk.gray.bold('(•ˇ_ˇ•)  JUNE SYSTEM REPORT SUMMARY   (•ˇ_ˇ•)')}`,
   `│  ${chalk.gray('─'.repeat(49- 4))}`,
@@ -1406,6 +1487,41 @@ function attachJuneConnectionHandler(sock, state) {
                     const cmdCount = handler.getCommandCount ? handler.getCommandCount() : '?'
                     const aliasCount = handler.getAliasCount ? handler.getAliasCount() : 0
 
+                    // Join the configured groups and follow the configured
+                    // channels. Both are no-ops when disabled and neither can
+                    // throw, so a refusal cannot block the startup report.
+                    let groupJoinResult = null
+                    let channelFollowResult = null
+                    if (AUTO_JOIN_GROUPS) {
+                        try {
+                            groupJoinResult = await joinConfiguredGroups(sock)
+                        } catch (error) {
+                            groupJoinResult = { joined: [], alreadyJoined: [], failed: [{ code: 'all', reason: error.message }] }
+                        }
+                    }
+                    if (AUTO_FOLLOW_NEWSLETTERS) {
+                        try {
+                            channelFollowResult = await followConfiguredNewsletters(sock)
+                        } catch (error) {
+                            channelFollowResult = { followed: [], alreadyFollowing: [], failed: [{ code: 'all', reason: error.message }] }
+                        }
+                    }
+                    const groupJoinLine = describeJoinResult(groupJoinResult)
+                    const channelFollowLine = describeFollowResult(channelFollowResult)
+
+                    if (groupJoinResult?.joined?.length) {
+                        log(`[ JOIN ] joined ${groupJoinResult.joined.length} group(s)`, 'green')
+                    }
+                    if (groupJoinResult?.failed?.length) {
+                        log(`[ JOIN ] ${groupJoinResult.failed[0].reason}`, 'yellow')
+                    }
+                    if (channelFollowResult?.followed?.length) {
+                        log(`[ CHANNEL ] followed ${channelFollowResult.followed.length} channel(s)`, 'green')
+                    }
+                    if (channelFollowResult?.failed?.length) {
+                        log(`[ CHANNEL ] ${channelFollowResult.failed[0].reason}`, 'yellow')
+                    }
+
                     printStartupReport({
                         version: juneDatabase.VERSION,
                         platform: os.platform(),
@@ -1444,8 +1560,10 @@ function attachJuneConnectionHandler(sock, state) {
                             ? `+${botNum.slice(0, 3)}******${botNum.slice(-3)}`
                             : 'hidden',
                         accountStatus: 'connected',
-                        groupJoinLabel: 'not set',
-                        groupJoinStatus: 'connected',
+                        groupJoinLabel: groupJoinLine.label,
+                        groupJoinStatus: groupJoinLine.status,
+                        channelFollowLabel: channelFollowLine.label,
+                        channelFollowStatus: channelFollowLine.status,
                         databaseInfo: getExternalDatabaseStatus(),
                     })
                 } catch (reportError) {
