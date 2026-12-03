@@ -1670,17 +1670,7 @@ async function connectSocket() {
                     pino({ level: 'fatal' }).child({ level: 'fatal' }),
                 ),
             },
-            // TEST BUILD — presence experiments for phone notifications.
-            //
-            // markOnlineOnConnect: true made Baileys send <presence type="available">
-            // on connect, which makes WhatsApp hold back push notifications to the
-            // paired phone. Combined with the vendored library build, which stops
-            // the untyped <presence/> leak on partial creds.update, this should
-            // keep the phone buzzing while the bot stays linked.
-            //
-            // Stealth mode already implies "appear offline", so this is false
-            // whether or not stealth is on.
-            markOnlineOnConnect: false,
+            markOnlineOnConnect: !stealthEnabled,
             generateHighQualityLinkPreview: true,
             syncFullHistory: false,
             getMessage: async (key) => {
