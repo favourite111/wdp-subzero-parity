@@ -7,42 +7,66 @@
  *
  * ── Why this is safe (unlike .favchat) ─────────────────────────────────────
  *
- * This is a plain IQ stanza:
+ * This is a plain IQ stanza, not app state:
  *
  *   <iq type="set" xmlns="status" to="s.whatsapp.net">
  *     <status>Free to chat</status>
  *   </iq>
  *
- * No collection, no version, no LT hash. It is not app state, so the
- * APP_STATE_UNSYNCED_ALLOWED hazard does not apply and it cannot unlink a
- * device.
+ * No collection, no version, no LT hash, so the APP_STATE_UNSYNCED_ALLOWED
+ * hazard does not apply and it cannot unlink a device.
  *
- * ── The read-back, and why it is loud ──────────────────────────────────────
+ * ── The bug this command had, and the fix ─────────────────────────────────
  *
- * Field result on 2026-12-03: the set reported success but the read-back came
- * back EMPTY, so the command warned that the text did not stick. Two candidate
- * explanations, and they need different fixes:
+ * The first version reported "Sent, but the read-back does not match" on a
+ * write that had actually succeeded. The write was fine both times; the
+ * read-back was broken.
  *
- *   1. `fetchStatus` uses USync, which is built to look up OTHER users.
- *      Querying your own JID may simply return nothing.
- *   2. The write really did not take.
+ * `sock.user.id` carries a DEVICE SUFFIX:
  *
- * So this version reads back two ways and logs both:
+ *   2348158109977:20@s.whatsapp.net
+ *                 ^^^ device 20, not part of the account
  *
- *   A. a direct `<iq xmlns="status" type="get">` — what WhatsApp Web issues
- *   B. `sock.fetchStatus(ourJid)` — the USync path
+ * Feeding that to `fetchStatus` makes the USync lookup miss, because USync
+ * keys on the bare user JID. It comes back empty and looks like the write
+ * failed. `jidNormalizedUser()` strips the device suffix:
  *
- * Every step is tagged `[ ABOUT ]` on the console. Whichever path returns the
- * text is the one that works, and the log proves which. The chat reply stays
- * short and points at the console.
+ *   2348158109977@s.whatsapp.net
+ *
+ * That one call is the whole fix. The 2026-12-03 log confirms it: the
+ * read-back then returned the text with setAt 08:23:29Z — the timestamp of
+ * the write that had been reported as failed. It had worked all along.
+ *
+ * Never pass a raw `sock.user.id` into a lookup. Normalise first.
+ *
+ * ── Why a read-back at all ────────────────────────────────────────────────
+ *
+ * .favchat reported success and did nothing. Every write here is read back
+ * and compared before the reply claims anything.
  */
 
+/**
+ * `jidNormalizedUser` comes from the SDK. The local fallback exists only so
+ * this file still loads if the library moves it: drop the ":<device>" suffix
+ * but KEEP the server part, so 2348:20@s.whatsapp.net -> 2348@s.whatsapp.net.
+ * A bare number with no server would make the USync lookup miss, which is the
+ * exact failure this command is here to avoid.
+ */
 const { jidNormalizedUser } = (() => {
     try {
-        return require('@whiskeysockets/baileys');
+        const sdk = require('@whiskeysockets/baileys');
+        if (typeof sdk.jidNormalizedUser === 'function') return sdk;
     } catch {
-        return { jidNormalizedUser: (j) => (j || '').split(':')[0] };
+        /* fall through */
     }
+    return {
+        jidNormalizedUser: (jid) => {
+            const raw = String(jid || '');
+            const at = raw.indexOf('@');
+            if (at === -1) return raw.split(':')[0];
+            return `${raw.slice(0, at).split(':')[0]}${raw.slice(at)}`;
+        },
+    };
 })();
 
 const MAX_LEN = 139;
@@ -84,42 +108,6 @@ function selfJid(sock) {
 }
 
 /**
- * Path A — a direct status query, the way WhatsApp Web asks for its own About.
- * Returns { ok, text, raw, error }.
- */
-async function getStatusDirect(sock) {
-    if (typeof sock?.query !== 'function') {
-        return { ok: false, error: 'socket has no query()' };
-    }
-    try {
-        const result = await sock.query({
-            tag: 'iq',
-            attrs: { to: 's.whatsapp.net', type: 'get', xmlns: 'status' },
-            content: [{ tag: 'status', attrs: {} }],
-        });
-        const node = findStatusNode(result);
-        const text = node ? String(node.content ?? '') : '';
-        return { ok: true, text, raw: result };
-    } catch (err) {
-        return { ok: false, error: err?.message || String(err) };
-    }
-}
-
-/** Dig the <status> node out of whatever shape query() returned. */
-function findStatusNode(node) {
-    if (!node || typeof node !== 'object') return null;
-    if (node.tag === 'status') return node;
-    const content = node.content;
-    if (Array.isArray(content)) {
-        for (const child of content) {
-            const found = findStatusNode(child);
-            if (found) return found;
-        }
-    }
-    return null;
-}
-
-/**
  * Path B — sock.fetchStatus(), the USync route. Handles the array and object
  * shapes this library has returned across versions.
  */
@@ -156,44 +144,33 @@ function extractUsyncStatus(result) {
 }
 
 /**
- * Read our own About by every method available. Logs each attempt so the
- * console shows exactly what the server said.
+ * Read our own About. The only path that answers in this build is USync via
+ * `fetchStatus`, and it must be given the DEVICE-FREE jid — that was the bug.
  */
 async function readBack(sock) {
+    const rawId = sock?.user?.id || sock?.user?.jid;
     const jid = selfJid(sock);
-    log(`─ read-back ─ socket.user=${show(sock?.user)} self=${show(jid)}`);
+    log(`─ read-back ─ self=${show(jid)}${rawId !== jid ? ` (from ${show(rawId)})` : ''}`);
 
-    const direct = await getStatusDirect(sock);
-    log(
-        direct.ok
-            ? `A direct  text=${show(direct.text)}`
-            : `A direct  FAILED: ${direct.error}`,
-    );
-    if (direct.ok) log(`  raw A: ${show(direct.raw)?.slice(0, 240)}`);
+    if (!jid) {
+        log(`no self JID — cannot read back`);
+        return { ok: false, reason: 'the socket has no user id yet' };
+    }
+    if (typeof sock?.fetchStatus !== 'function') {
+        log(`socket has no fetchStatus()`);
+        return { ok: false, reason: 'this build has no fetchStatus()' };
+    }
 
-    const usync = await getStatusUsync(sock, jid);
-    log(
-        usync.ok
-            ? `B usync   text=${show(usync.text)}`
-            : `B usync   FAILED: ${usync.error}`,
-    );
-    if (usync.ok) log(`  raw B: ${show(usync.raw)?.slice(0, 240)}`);
-
-    // Prefer whichever path actually produced text.
-    if (direct.ok && direct.text) {
-        log(`→ path A returned text`);
-        return { ok: true, text: direct.text, via: 'direct' };
+    try {
+        const result = await sock.fetchStatus(jid);
+        const text = extractUsyncStatus(result);
+        log(`fetchStatus -> text=${show(text)}`);
+        if (!text) log(`  raw: ${show(result)?.slice(0, 240)}`);
+        return { ok: true, text };
+    } catch (err) {
+        log(`fetchStatus FAILED: ${err?.message || err}`);
+        return { ok: false, reason: err?.message || 'read-back failed' };
     }
-    if (usync.ok && usync.text) {
-        log(`→ path B returned text`);
-        return { ok: true, text: usync.text, via: 'usync' };
-    }
-    if (direct.ok || usync.ok) {
-        log(`→ both read empty`);
-        return { ok: true, text: '', via: 'both-empty' };
-    }
-    log(`→ every read path failed`);
-    return { ok: false, reason: direct.error || usync.error || 'no read path' };
 }
 
 const about = {
@@ -234,7 +211,7 @@ const about = {
             return reply(
                 '📝 *About*\n\n' +
                     (current.text ? `_${current.text}_\n\n` : '_Nothing set right now._\n\n') +
-                    `*Read via:* ${current.via}  ·  *${current.text.length}/${MAX_LEN} chars*`,
+                    `*${current.text.length}/${MAX_LEN} chars*`,
             );
         }
 
@@ -295,28 +272,18 @@ const about = {
 
         if (matches) {
             return reply(
-                (isClear
-                    ? '✅ *About cleared.*\n\n_Read back: empty._'
-                    : `✅ *About set and confirmed.*\n\n_${next}_\n\n*${next.length}/${MAX_LEN} chars*`) +
-                    `\n\n_Read via: ${after.via}_`,
+                isClear
+                    ? '✅ *About cleared.*\n\n_Read back from the server: empty._'
+                    : `✅ *About set and confirmed.*\n\n_${next}_\n\n*${next.length}/${MAX_LEN} chars*`,
             );
         }
-
-        // Report the mismatch, and say plainly what the log showed.
-        const pathNote =
-            after.via === 'both-empty'
-                ? '_Both read paths returned empty. The console log says whether that is_ ' +
-                  '_because the write did not take, or because this library cannot read_ ' +
-                  '_your own About at all._'
-                : '_The read-back works, so the stored text really is different._';
 
         return reply(
             '⚠️ *Sent, but the read-back does not match.*\n\n' +
                 `*Sent:* _${next || '(empty)'}_\n` +
-                `*Stored:* _${after.text || '(empty)'}_\n` +
-                `*Read via:* ${after.via}\n\n` +
-                pathNote +
-                '\n\n_Console has `[ ABOUT ]` lines for every step._',
+                `*Stored:* _${after.text || '(empty)'}_\n\n` +
+                '_The write went through but WhatsApp reports something else. ' +
+                'Try once more; if it repeats, that text is likely blocked._',
         );
     },
 };
