@@ -336,6 +336,26 @@ const isOwner = (sender) => {
   return false;
 };
 
+/**
+ * Should an anti-* check skip this actor?
+ *
+ * Anti features exist to catch OTHER people. The owner editing their own typo
+ * or deleting their own message must not be reported back to themselves, and
+ * the bot's own outgoing messages must never trip a filter.
+ *
+ * `fromMe` covers anything sent from the linked account. `isOwner` covers the
+ * owner acting from a second device or from a group where the sender field is
+ * an LID that resolves to an owner number.
+ */
+const isOwnerActor = (sender, fromMe = false) => {
+  if (fromMe) return true;
+  try {
+    return isOwner(sender);
+  } catch (_) {
+    return false;
+  }
+};
+
 const isSudo = (sender) => {
   if (!sender) return false;
   const value = String(sender);
@@ -793,7 +813,11 @@ const handleMessage = async (sock, msg) => {
       }
     }
 
-    if (isGroup) {
+    // Every anti-* handler fires from this block. The owner is exempt from all
+    // of them: several (antispam, antiforward, antibadword, antibug,
+    // antigroupstatus, antigroupmention) have no guard of their own, so the
+    // gate has to be here rather than in each file.
+    if (isGroup && !isOwnerActor(sender, msg.key.fromMe)) {
       const antispam       = commands.get('antispam');
       const antibot        = commands.get('antibot');
       const antiforward    = commands.get('antiforward');
@@ -810,7 +834,7 @@ const handleMessage = async (sock, msg) => {
         handleAntibadword(sock, msg, groupMetadata),
         handleAntibug(sock, msg, groupMetadata, isGroup, sender, from),
       ]);
-    } else {
+    } else if (!isOwnerActor(sender, msg.key.fromMe)) {
       try { await handleAntibug(sock, msg, null, false, sender, from); } catch (_) {}
     }
 
@@ -1516,7 +1540,9 @@ const handleGroupUpdate = async (sock, update) => {
       return;
     }
 
-    if (action === 'demote' || action === 'promote') {
+    // The owner demoting or promoting people is a deliberate admin action,
+    // not an attack. antidemote / antipromote must not fire on it.
+    if ((action === 'demote' || action === 'promote') && !isOwnerActor(actor)) {
       try {
         const antidemoteCmd  = commands.get('antidemote');
         const antipromoteCmd = commands.get('antipromote');
@@ -2311,8 +2337,14 @@ const initializeAntiCall = (sock) => {
     try {
       const { WAMessageStubType } = require('@whiskeysockets/baileys');
 
+      // The owner's own deletions and edits are not evidence of anything.
+      // Without this, fixing a typo in your own message reports you for
+      // editing your own message. fromMe covers the linked account; the
+      // isOwner fallback covers a second device.
+      const fromOther = (item) => !isOwnerActor(item.key?.participant || item.key?.remoteJid, item.key?.fromMe);
+
       const revokeUpdates = updates.filter(
-        item => item.update?.messageStubType === WAMessageStubType.REVOKE
+        item => item.update?.messageStubType === WAMessageStubType.REVOKE && fromOther(item)
       );
       if (revokeUpdates.length) {
         const antidelete = commands.get('antidelete');
@@ -2323,7 +2355,9 @@ const initializeAntiCall = (sock) => {
       }
 
       const editUpdates = updates.filter(
-        item => item.update?.message?.editedMessage || item.update?.message?.protocolMessage?.editedMessage
+        item =>
+          (item.update?.message?.editedMessage || item.update?.message?.protocolMessage?.editedMessage) &&
+          fromOther(item)
       );
       if (editUpdates.length) {
         const antiedit = commands.get('antiedit');
