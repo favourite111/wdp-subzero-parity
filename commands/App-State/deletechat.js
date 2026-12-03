@@ -12,6 +12,12 @@
  *   .deletechat  → chat gone
  *
  * Nobody else is affected. The other participants keep the conversation.
+ *
+ * ── Why it says nothing on success ────────────────────────────────────────
+ *
+ * `reply` sends into the chat that was just deleted, and WhatsApp re-creates
+ * a chat to hold an incoming message. So a "deleted" confirmation brings the
+ * chat back with one notification in it. Success is therefore silent.
  */
 
 const { applyChatPatch, explain } = require('../../utils/appState/chatPatch');
@@ -40,16 +46,21 @@ const deletechat = {
         }
 
         try {
+            // Only the outcome of a FAILED patch is worth a message, and that
+            // reply is safe because the chat still exists.
+            //
+            // Success must stay silent. `reply` is bound to `from`, so it sends
+            // into the chat that was just deleted — and WhatsApp re-creates a
+            // chat to hold an incoming message. Confirming the deletion with a
+            // message therefore undoes it: the chat reappears with one
+            // notification in it, which is what happened on 2026-12-03.
+            //
+            // There is no second channel to report through (no DMs to owner
+            // from here), so a successful delete says nothing.
             const result = await applyChatPatch(sock, chatId, { delete: true });
             if (!result.ok) return reply(explain(result.reason));
 
-            // The chat is gone from the list, so a reply in it still lands but the
-            // conversation vanishes right after.
-            return reply(
-                '🗑️ *Chat deleted from your list.*\n\n' +
-                    '_Other participants still have the conversation._\n\n' +
-                    '_To keep the chat but drop its messages, use `.clearchat`._',
-            );
+            return;
         } catch (err) {
             return reply(`❌ Failed to delete this chat.\n\n_${err?.message || 'unknown error'}_`);
         }
