@@ -312,141 +312,40 @@ async function readBack(sock) {
     }
 }
 
-const about = {
-    name: 'about',
-    aliases: ['setabout', 'bio', 'setbio', 'status'],
-    description: 'Read or set the About note under your name',
-    usage: '.about  |  .about Free to chat  |  .about Free to chat 8h  |  .about clear',
-    ownerOnly: true,
-    groupOnly: false,
+/**
+ * Library, not a command. It lives outside `commands/` on purpose: the loader
+ * registers every module it finds there, and `bio.js` owns the `bio` /
+ * `autobio` / `about` / `setbio` / `setabout` names. A second command
+ * claiming those names would make dispatch depend on directory scan order.
+ *
+ * What lives here is the About write mechanism itself: build the GraphQL
+ * input, send the mutation, require its data path, read the note back.
+ */
 
-    async execute(sock, msg, args, extra = {}) {
-        const reply = extra.reply;
-        log('════════════════════════════════════════');
+/** Read the live About: { ok, text, emoji, duration, updatedAt }. */
+async function readAbout(sock) {
+    return readBack(sock);
+}
 
-        if (typeof sock?.query !== 'function' || typeof sock?.generateMessageTag !== 'function') {
-            return reply(
-                '❌ *This build cannot send `w:mex` queries.*\n\n' +
-                    '_Both `query()` and `generateMessageTag()` are required. Nothing was sent._',
-            );
-        }
+/**
+ * Write the About and require the mutation's data path.
+ * Throws AboutWriteError with `code` 'rejected' | 'unverified'.
+ */
+async function writeAbout(sock, text, seconds) {
+    const input = buildInput(text, seconds);
+    return writeTextStatus(sock, input);
+}
 
-        const raw = Array.isArray(args) ? args.join(' ') : String(args || '');
-        const text = plain(raw).trim();
-        log(`args=${show(text)}`);
-
-        // ── no argument: read only ───────────────────────────────────────────
-        if (!text) {
-            const current = await readBack(sock);
-            if (!current.ok) {
-                return reply(
-                    `📝 *About*\n\n_Could not read it: ${current.reason}_\n\n` +
-                        '*Set it with:* `.about Free to chat`',
-                );
-            }
-            if (!current.text && !current.emoji) {
-                return reply('📝 *About*\n\n_Nothing set right now._');
-            }
-            return reply(
-                '📝 *About*\n\n' +
-                    `_${[current.emoji, current.text].filter(Boolean).join(' ')}_\n\n` +
-                    `*Expires:* ${humanDuration(current.duration)}\n` +
-                    `*${current.text.length}/${MAX_LEN} characters*`,
-            );
-        }
-
-        // ── clear ────────────────────────────────────────────────────────────
-        const isClear = /^(clear|off|none|remove|delete|-)$/i.test(text);
-
-        // ── duration token ───────────────────────────────────────────────────
-        const parsed = isClear ? null : parseDuration(text);
-        const bodyText = parsed ? parsed.text : text;
-        const seconds = parsed?.seconds || DEFAULT_DURATION_SEC;
-
-        if (!isClear && bodyText.length > MAX_LEN) {
-            return reply(
-                '❌ *Too long.*\n\n' +
-                    `_${bodyText.length} characters, WhatsApp allows ${MAX_LEN}._\n` +
-                    `_Trim ${bodyText.length - MAX_LEN} and try again._\n\n` +
-                    '*The new About is 50 characters — the old 139 limit is gone.*',
-            );
-        }
-
-        const input = buildInput(isClear ? '' : bodyText, seconds);
-        log(`mex input=${show(input)}`);
-
-        // ── read before, so "changed" is distinguishable from "was empty" ────
-        const before = await readBack(sock);
-        log(`read BEFORE: ${before.ok ? show(before.text) : 'failed — ' + before.reason}`);
-
-        // ── primary write: the mex mutation ──────────────────────────────────
-        const startedAt = Date.now();
-        try {
-            await writeTextStatus(sock, input);
-        } catch (err) {
-            const code = err?.code || 'unverified';
-            log(`mex THREW [${code}]: ${err?.message || err}`);
-
-            if (code === 'rejected') {
-                return reply(
-                    '❌ *WhatsApp rejected the About update.*\n\n' +
-                        `_${err?.message || 'unknown error'}_\n\n` +
-                        '_The server said no. Nothing was changed._',
-                );
-            }
-
-            return reply(
-                '⚠️ *The update could not be verified.*\n\n' +
-                    `_${err?.message || 'unknown error'}_\n\n` +
-                    '_Nothing was confirmed. If this repeats, the About mutation id_\n' +
-                    '_has rotated and needs replacing._',
-            );
-        }
-        log(`mex resolved after ${Date.now() - startedAt}ms`);
-
-        // ── secondary: legacy stanza, best effort, never fatal ───────────────
-        if (typeof sock.updateProfileStatus === 'function') {
-            try {
-                const legacyText = [input.emoji?.content, input.text].filter(Boolean).join(' ');
-                await sock.updateProfileStatus(legacyText);
-                log('legacy stanza sent (best effort)');
-            } catch (err) {
-                log(`legacy stanza failed (ignored): ${err?.message || err}`);
-            }
-        }
-
-        // ── verify ───────────────────────────────────────────────────────────
-        const after = await readBack(sock);
-        log(`read AFTER : ${after.ok ? show(after.text) : 'failed — ' + after.reason}`);
-
-        if (!after.ok) {
-            return reply(
-                (isClear ? '✅ *About cleared.*\n\n' : `✅ *Sent:*\n_${input.text}_\n\n`) +
-                    '_Could not read it back to confirm — check the console for `[ ABOUT ]`._',
-            );
-        }
-
-        const matches = isClear ? !after.text && !after.emoji : after.text === input.text;
-        log(`VERDICT: ${matches ? 'CONFIRMED' : 'MISMATCH'}`);
-
-        if (matches) {
-            return reply(
-                isClear
-                    ? '✅ *About cleared.*\n\n_Read back from the server: empty._'
-                    : `✅ *About set and confirmed.*\n\n_${input.text}_\n\n` +
-                          `*Expires:* ${humanDuration(after.duration ?? input.ephemeral_duration_sec)}\n` +
-                          `*${input.text.length}/${MAX_LEN} characters*`,
-            );
-        }
-
-        return reply(
-            '⚠️ *Sent, but the read-back does not match.*\n\n' +
-                `*Sent:* _${input.text || '(empty)'}_\n` +
-                `*Stored:* _${after.text || '(empty)'}_\n\n` +
-                '_The mutation was accepted but the note did not update. ' +
-                'Try once more; the query id may have rotated._',
-        );
-    },
+module.exports = {
+    readAbout,
+    writeAbout,
+    buildInput,
+    writeTextStatus,
+    AboutWriteError,
+    UPDATE_TEXT_STATUS_QUERY_ID,
+    UPDATE_TEXT_STATUS_PATH,
+    MAX_LEN,
+    DEFAULT_DURATION_SEC,
+    parseDuration,
+    humanDuration,
 };
-
-module.exports = about;

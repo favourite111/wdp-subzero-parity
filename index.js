@@ -1610,6 +1610,18 @@ async function connectSocket() {
             log(`[ ANTI ] failed to attach anti listeners: ${error.message}`, 'red')
         }
 
+        // AutoBio re-arms its rotation timer from persisted state. Wired here
+        // for the same reason as the anti listeners: this is the one boot path
+        // that is proven to run. It is a no-op when AutoBio is disabled.
+        try {
+            const autoBio = require('./commands/owner/bio')
+            if (typeof autoBio.initializeAutoBio === 'function') {
+                autoBio.initializeAutoBio(sock)
+            }
+        } catch (error) {
+            log(`[ AUTOBIO ] failed to re-arm: ${error.message}`, 'red')
+        }
+
         const cacheContacts = (updates) => {
             for (const contact of Array.isArray(updates) ? updates : [updates]) {
                 if (!contact || typeof contact !== 'object') continue
