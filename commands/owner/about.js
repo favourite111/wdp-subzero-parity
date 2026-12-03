@@ -150,9 +150,34 @@ function buildInput(text, seconds) {
 }
 
 /**
- * Write through the mex mutation. Uses the socket's own query() and
- * generateMessageTag(), so no patch to the library is needed.
+ * Write through the mex mutation.
+ *
+ * ── Success is strict on purpose ──────────────────────────────────────────
+ *
+ * An earlier version only threw when `parsed.errors` was populated. Every
+ * other unrecognised shape — no <result>, no `data`, an undefined data path,
+ * non-JSON bytes — fell through to a return and was reported as success.
+ *
+ * That is the .favchat failure mode again: a write that cannot tell success
+ * from failure. It matters most for AutoBio, whose failure counter would
+ * never fire against a stale query id.
+ *
+ * So this throws unless the response actually carries the mutation's data
+ * path. The rule matches what the SDK's own `executeWMexQuery` does — it
+ * throws "unexpected response structure" when the path is absent.
+ *
+ * Thrown errors carry `code` so callers can tell the cases apart:
+ *   'rejected'   — GraphQL returned errors[]; the server said no
+ *   'unverified' — the response did not prove anything
  */
+class AboutWriteError extends Error {
+    constructor(message, code) {
+        super(message);
+        this.name = 'AboutWriteError';
+        this.code = code;
+    }
+}
+
 async function writeTextStatus(sock, input) {
     const result = await sock.query({
         tag: 'iq',
@@ -171,26 +196,46 @@ async function writeTextStatus(sock, input) {
         ],
     });
 
-    // Dig out <result>; a GraphQL error arrives as JSON inside it.
     const resultNode = findChild(result, 'result');
-    const raw = resultNode?.content;
-    let parsed = null;
-    if (raw) {
-        try {
-            parsed = JSON.parse(raw.toString());
-        } catch {
-            parsed = null;
-        }
+    if (!resultNode) {
+        throw new AboutWriteError(
+            'no <result> in the response — the query id may have rotated',
+            'unverified',
+        );
+    }
+
+    let parsed;
+    try {
+        parsed = JSON.parse(resultNode.content.toString());
+    } catch {
+        throw new AboutWriteError(
+            'the response was not JSON — the query id may have rotated',
+            'unverified',
+        );
     }
 
     if (parsed?.errors?.length) {
         const first = parsed.errors[0];
-        throw new Error(
-            first?.message || first?.extensions?.error_code || 'GraphQL rejected the mutation',
+        const detail =
+            first?.message ||
+            first?.extensions?.error_code ||
+            first?.extensions?.error_message ||
+            'GraphQL rejected the mutation';
+        throw new AboutWriteError(String(detail), 'rejected');
+    }
+
+    // The mutation's own data path must be present. Anything else proves
+    // nothing, and "proves nothing" is not success.
+    const payload = parsed?.data?.[UPDATE_TEXT_STATUS_PATH];
+    if (payload === undefined || payload === null) {
+        throw new AboutWriteError(
+            `the response did not include ${UPDATE_TEXT_STATUS_PATH} — ` +
+                'the query id may have rotated',
+            'unverified',
         );
     }
 
-    return { raw: parsed, path: UPDATE_TEXT_STATUS_PATH };
+    return { data: payload, queryId: UPDATE_TEXT_STATUS_QUERY_ID };
 }
 
 function findChild(node, tag) {
@@ -339,11 +384,22 @@ const about = {
         try {
             await writeTextStatus(sock, input);
         } catch (err) {
-            log(`mex THREW: ${err?.message || err}`);
+            const code = err?.code || 'unverified';
+            log(`mex THREW [${code}]: ${err?.message || err}`);
+
+            if (code === 'rejected') {
+                return reply(
+                    '❌ *WhatsApp rejected the About update.*\n\n' +
+                        `_${err?.message || 'unknown error'}_\n\n` +
+                        '_The server said no. Nothing was changed._',
+                );
+            }
+
             return reply(
-                '❌ *WhatsApp rejected the About update.*\n\n' +
+                '⚠️ *The update could not be verified.*\n\n' +
                     `_${err?.message || 'unknown error'}_\n\n` +
-                    '_Nothing was changed. The mutation id may have rotated._',
+                    '_Nothing was confirmed. If this repeats, the About mutation id_\n' +
+                    '_has rotated and needs replacing._',
             );
         }
         log(`mex resolved after ${Date.now() - startedAt}ms`);
