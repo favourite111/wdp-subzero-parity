@@ -1079,24 +1079,6 @@ function cleanupExpiredSessionQuarantines(source = 'startup') {
     return { removed }
 }
 
-// Move the current session aside before replacement.
-function quarantineCurrentSessionForReplacement() {
-    if (!fs.existsSync(sessionDir)) return null
-    try {
-        const entries = fs.readdirSync(sessionDir)
-        if (entries.length === 0) {
-            fs.rmSync(sessionDir, { recursive: true, force: true })
-            return null
-        }
-        const quarantinedPath = `${sessionDir}.quarantine-${Date.now()}`
-        fs.renameSync(sessionDir, quarantinedPath)
-        return quarantinedPath
-    } catch (error) {
-        throw new Error(`Could not preserve the current session directory: ${error.message}`)
-    }
-}
-
-
 const SESSION_ID_PREFIX_RE = /^june-x~/i
 const LEGACY_SESSION_PREFIXES = ['JUNE-MD:~', 'Ultra-X:~', 'June-Ultra:~', 'June::~', 'ultra-x:~', 'June-X:~']
 
