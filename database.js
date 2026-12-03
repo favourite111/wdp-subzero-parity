@@ -13,20 +13,7 @@ const crypto   = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 const remoteStore = require('./utils/store/remoteStore');
 
-/**
- * Where the SQLite file lives.
- *
- * Historically ./database, which is wiped on every redeploy by container
- * hosts that only preserve a fixed list of runtime folders — session, data,
- * logs, log, temp. ./database is not on that list, so the bot came back to a
- * fresh database and every bot setting reverted to its default. Reported
- * 2026-12-03: anti-delete and anti-edit both read OFF after a restart.
- *
- * ./data is on that list and is already used for notes, so it is the natural
- * home. Override with JUNE_DB_DIR / JUNE_DB_FILE if the host differs.
- */
-const LEGACY_DB_DIR = path.resolve(path.join(__dirname, 'database'));
-const DB_DIR  = path.resolve(process.env.JUNE_DB_DIR || path.join(__dirname, 'data'));
+const DB_DIR  = path.resolve(process.env.JUNE_DB_DIR || path.join(__dirname, 'database'));
 const DB_FILE = path.resolve(process.env.JUNE_DB_FILE || path.join(DB_DIR, 'june-ultra.db'));
 const DB_BACKUP_FILE = path.resolve(process.env.JUNE_DB_BACKUP_FILE || path.join(DB_DIR, 'june-ultra.db.backup'));
 const DB_BACKUP_DEBOUNCE_MS = Number(process.env.JUNE_DB_BACKUP_DEBOUNCE_MS) || 15 * 1000;
@@ -739,42 +726,7 @@ class SqlJsStatement {
   }
 }
 
-/**
- * Carry an existing ./database file into the new ./data location, once.
- *
- * Runs only when the new location has no file yet, so it can never overwrite
- * a database that is already being used. Copy rather than move: a failed
- * migration must leave the original exactly where it was.
- */
-function migrateLegacyDatabase() {
-  try {
-    if (DB_DIR === LEGACY_DB_DIR) return false;
-    if (fs.existsSync(DB_FILE)) return false;
-    if (!fs.existsSync(LEGACY_DB_DIR)) return false;
-
-    const legacyFile = path.join(LEGACY_DB_DIR, 'june-ultra.db');
-    if (!fs.existsSync(legacyFile) || fs.statSync(legacyFile).size === 0) return false;
-
-    fs.mkdirSync(DB_DIR, { recursive: true });
-    fs.copyFileSync(legacyFile, DB_FILE);
-
-    // The backup is what boot falls back to, so carry it too or a later
-    // restore would reinstate the pre-migration state.
-    const legacyBackup = path.join(LEGACY_DB_DIR, 'june-ultra.db.backup');
-    if (fs.existsSync(legacyBackup)) {
-      fs.copyFileSync(legacyBackup, DB_BACKUP_FILE);
-    }
-    return true;
-  } catch (_) {
-    // Never block startup: worst case the bot continues on a fresh DB, which
-    // is what would have happened anyway.
-    return false;
-  }
-}
-
 async function openDatabase() {
-  migrateLegacyDatabase();
-
   // A missing or empty primary is recoverable before opening a new SQLite file.
   if ((!fs.existsSync(DB_FILE) || fs.statSync(DB_FILE).size === 0) && validateBackup()) {
     restoreFromLocalBackup();
