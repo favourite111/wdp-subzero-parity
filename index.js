@@ -1622,6 +1622,25 @@ async function connectSocket() {
             log(`[ AUTOBIO ] failed to re-arm: ${error.message}`, 'red')
         }
 
+        // Reminders and the URL pinger each ship an `onBotConnected` hook that
+        // nothing ever called, so neither scheduler ever started: reminders
+        // were saved but never delivered, and ping targets were stored but
+        // never checked. Both are idempotent and no-ops when the feature has
+        // no data, so they are safe to call on every connect.
+        for (const [name, path] of [
+            ['NOTES', './utils/notes'],
+            ['PINGER', './utils/pinger'],
+        ]) {
+            try {
+                const mod = require(path)
+                if (typeof mod.onBotConnected === 'function') {
+                    mod.onBotConnected(sock)
+                }
+            } catch (error) {
+                log(`[ ${name} ] failed to start: ${error.message}`, 'red')
+            }
+        }
+
         const cacheContacts = (updates) => {
             for (const contact of Array.isArray(updates) ? updates : [updates]) {
                 if (!contact || typeof contact !== 'object') continue
