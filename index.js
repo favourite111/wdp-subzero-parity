@@ -1509,18 +1509,6 @@ function attachJuneConnectionHandler(sock, state) {
                     const groupJoinLine = describeJoinResult(groupJoinResult)
                     const channelFollowLine = describeFollowResult(channelFollowResult)
 
-                    if (groupJoinResult?.joined?.length) {
-                        log(`[ JOIN ] joined ${groupJoinResult.joined.length} group(s)`, 'green')
-                    }
-                    if (groupJoinResult?.failed?.length) {
-                        log(`[ JOIN ] ${groupJoinResult.failed[0].reason}`, 'yellow')
-                    }
-                    if (channelFollowResult?.followed?.length) {
-                        log(`[ CHANNEL ] followed ${channelFollowResult.followed.length} channel(s)`, 'green')
-                    }
-                    if (channelFollowResult?.failed?.length) {
-                        log(`[ CHANNEL ] ${channelFollowResult.failed[0].reason}`, 'yellow')
-                    }
 
                     printStartupReport({
                         version: juneDatabase.VERSION,
