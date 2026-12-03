@@ -265,9 +265,14 @@ const diagnosticLines = () => {
         const failures = Object.entries(stats.failures || {})
             .map(([code, count]) => `• ${code} × ${count} — ${stats.codes[code]}`);
 
+        // Never print store.file: it is an absolute path on the host and
+        // this card can land in a group. The trailing segment is enough to
+        // tell one store apart from another.
+        const storeName = String(store.file || '').split(/[\\/]/).pop() || 'msgsecrets.json';
+
         const lines = [
             `🔓 Decrypted: ${stats.decrypted}`,
-            `🗄 Secrets: ${store.entries} held ≤ ${Math.round((store.ttlMs || 0) / 60000)} min → ${store.file}`
+            `🗄 Secrets: ${store.entries} held ≤ ${Math.round((store.ttlMs || 0) / 60000)} min → ${storeName}`
         ];
 
         if (failures.length) {

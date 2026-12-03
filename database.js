@@ -2659,11 +2659,34 @@ function backfillRemote() {
 }
 
 // Writes one remote row into the matching SQLite table.
+/**
+ * Is this bot setting present in LOCAL SQLite already?
+ *
+ * Deliberately not getBotSetting(): that falls back to BOT_SETTINGS_DEFAULTS
+ * for an absent key, so an unset mode would look like a stored 'off' and the
+ * mirror could never seed it. This asks the row itself.
+ */
+function hasLocalBotSetting(key) {
+  if (!stmts.getBotSetting) return false;
+  return Boolean(stmts.getBotSetting.get(key));
+}
+
 function applyRemoteRow(namespace, key, value) {
   const NS = remoteStore.NS;
   if (!db) return false;
   switch (namespace) {
+    // Local SQLite is authoritative; the mirror is a backup.
+    //
+    // These rows used to be written unconditionally, which meant a stale
+    // mirror silently reverted settings that were changed after the last
+    // successful push. Field report 2026-12-03: anti-delete and anti-edit
+    // turned on, bot restarted, both back to OFF.
+    //
+    // So: only seed a row the local database does not have yet. An existing
+    // local value always wins. A genuinely lost database still restores,
+    // because there is nothing local to protect.
     case NS.botSetting:
+      if (hasLocalBotSetting(key)) return false;
       stmts.setBotSetting.run(key, serial(value));
       return true;
     case NS.groupSettings:
@@ -2904,6 +2927,7 @@ module.exports = {
   runDatabaseMaintenance, vacuumDatabase, pruneAntideleteData,
   processRemoteSyncQueue, getRemoteSyncQueueStats,
   restoreFromPostgres, restoreFromMongo, restoreFromRemote, initRemoteStore, getRemoteStatus, backfillRemote,
+  __applyRemoteRow: applyRemoteRow, // test seam: proves local-wins on restore
   resetDatabase,
 };
 
