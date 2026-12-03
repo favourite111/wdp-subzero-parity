@@ -297,7 +297,6 @@ async function readBack(sock) {
         const entry = result?.list?.find((item) => item?.text_status !== undefined);
         const data = entry?.text_status;
 
-        log(`read-back self=${show(jid)} text=${show(data?.text ?? '')}`);
 
         return {
             ok: true,

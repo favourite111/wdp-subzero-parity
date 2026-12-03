@@ -315,7 +315,6 @@ function initializeAutoBio(sock) {
     if (!sock) return false;
     const botNumber = botNumberOf(sock);
     const state = loadState(botNumber);
-    log(`boot: ${state.enabled ? 'enabled' : 'disabled'} for ${botNumber}`);
     if (state.enabled) arm(sock);
     return state.enabled;
 }
