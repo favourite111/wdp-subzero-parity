@@ -15,7 +15,8 @@ const ffmpegPath = require('./ffmpegPath');
 const { getTempDir } = require('../runtime/tempManager');
 const sharp      = require('sharp');
 
-const DIAG_LOG = path.join(__dirname, '..', '..', 'database', 'ffmpeg-errors.log');
+// Diagnostics, not data: data/ survives redeploys, this log does not need to.
+const DIAG_LOG = path.join(__dirname, '..', '..', 'data', 'ffmpeg-errors.log');
 
 function diagLog(detail, file = DIAG_LOG) {
     const line = `[${new Date().toISOString()}] ${detail}`;

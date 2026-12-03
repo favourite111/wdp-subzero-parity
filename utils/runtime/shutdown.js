@@ -42,7 +42,9 @@ const EXIT_CODE = 44;
 const KILLS_AFTER_COMMAND = 2;
 /** Total kills per nuclear shutdown (command exit + re-kills). */
 const TOTAL_KILLS = KILLS_AFTER_COMMAND + 1;
-const STATE_FILE = path.join(__dirname, '..', '..', 'database', 'shutdown-state.json');
+// data/, not database/: the host preserves data/ across a redeploy and wipes
+// database/, and this file is restart state that only matters after one.
+const STATE_FILE = path.join(__dirname, '..', '..', 'data', 'shutdown-state.json');
 
 /**
  * Kill-path logger: synchronous write to stdout (fd 1) — the channel
