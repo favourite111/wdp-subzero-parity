@@ -1111,13 +1111,45 @@ async function createAtomicBackup(reason = 'scheduled') {
   return backupPromise;
 }
 
-async function flushBackup() {
+async function flushBackup(reason = 'shutdown') {
   clearTimeout(backupTimer);
   clearInterval(backupInterval);
   clearInterval(maintenanceTimer);
   clearInterval(remoteSyncTimer);
   if (dirtyRevision > backedUpRevision) {
-    await createAtomicBackup('shutdown');
+    await createAtomicBackup(reason);
+  }
+}
+
+/**
+ * Reconcile a restore-from-backup with the live file when both exist.
+ *
+ * openDatabase() only restores when the live file is missing or empty, so the
+ * case that actually bites is: live file present but OLDER than a setting the
+ * user just changed, while .backup still holds the pre-change value. Boot then
+ * has nothing to compare and the stale copy silently wins on the next restore.
+ *
+ * Rather than guess, report it. A silent revert is indistinguishable from a
+ * bug, which is exactly how 2026-12-03 was reported: "why are there off after
+ * restart".
+ */
+function describeBackupFreshness() {
+  try {
+    if (!fs.existsSync(DB_FILE)) return { state: 'no-live-file' };
+    if (!fs.existsSync(DB_BACKUP_FILE)) return { state: 'no-backup' };
+    const live = fs.statSync(DB_FILE);
+    const backup = fs.statSync(DB_BACKUP_FILE);
+    // The backup being older is normal between the debounce window; what
+    // matters is how far behind, so a genuinely stale copy is visible.
+    const lagMs = live.mtimeMs - backup.mtimeMs;
+    return {
+      state: lagMs > DB_BACKUP_DEBOUNCE_MS ? 'backup-lagging' : 'ok',
+      lagMs,
+      liveBytes: live.size,
+      backupBytes: backup.size,
+    };
+  } catch (error) {
+    return { state: 'unknown', error: error.message };
   }
 }
 
@@ -2924,6 +2956,7 @@ module.exports = {
   recordRuntimeTelemetry, getRuntimeTelemetry,
   loadProfile, saveProfile, learnFromMessage, buildProfileContext, getPersonalizedGreeting,
   runIntegrityCheck, getDatabaseHealth, createBackup: () => createAtomicBackup('manual'), flushBackup, shutdownDatabase, markDatabaseDirty,
+  describeBackupFreshness,
   runDatabaseMaintenance, vacuumDatabase, pruneAntideleteData,
   processRemoteSyncQueue, getRemoteSyncQueueStats,
   restoreFromPostgres, restoreFromMongo, restoreFromRemote, initRemoteStore, getRemoteStatus, backfillRemote,
